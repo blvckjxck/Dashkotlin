@@ -1,0 +1,494 @@
+package com.dashkotlin.viewmodel
+
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.dashkotlin.data.*
+import com.google.gson.Gson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+
+// ── Connection states enum ──────────────────────────────────────────
+
+enum class ConnectionState {
+    DISCONNECTED, CONNECTING, CONNECTED
+}
+
+// ── Per-PC connection state data class ──────────────────────────────
+
+data class PcConnectionState(
+    val pcId: String,
+    val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
+    val telemetry: TelemetryData = TelemetryData(),
+    val cpuTempHistory: List<Float> = emptyList(),
+    val gpuTempHistory: List<Float> = emptyList(),
+    val ramHistory: List<Float> = emptyList(),
+    val gpuLoadHistory: List<Float> = emptyList(),
+    val cpuFreqHistory: List<Float> = emptyList()
+) {
+    val isConnected: Boolean get() = connectionState == ConnectionState.CONNECTED
+    val isConnecting: Boolean get() = connectionState == ConnectionState.CONNECTING
+}
+
+// ── ViewModel ──────────────────────────────────────────────────────
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TelemetryViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val gson = Gson()
+    private val prefs = application.getSharedPreferences("dashkotlin_prefs", Context.MODE_PRIVATE)
+    private val pcRepo = PcRepository(application)
+
+    // ── PC Profiles ─────────────────────────────────────────────────
+    val profiles: StateFlow<List<PcProfile>> = pcRepo.getProfiles()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val activeProfileId: StateFlow<String?> = pcRepo.getActiveProfileId()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    // ── Per-PC Connection States ────────────────────────────────────
+    private val _pcConnections = MutableStateFlow<Map<String, PcConnectionState>>(emptyMap())
+    val pcConnections: StateFlow<Map<String, PcConnectionState>> = _pcConnections.asStateFlow()
+
+    private val _selectedPcId = MutableStateFlow<String?>(null)
+    val selectedPcId: StateFlow<String?> = _selectedPcId.asStateFlow()
+
+    // ── Selected PC's Telemetry & Histories (Fully Reactive) ─────────
+    private val defaultTelemetry = TelemetryData()
+    private val defaultEmptyList = emptyList<Float>()
+    private val defaultConnectionState = ConnectionState.DISCONNECTED
+
+    val selectedTelemetry: StateFlow<TelemetryData> = combine(selectedPcId, pcConnections) { pcId, conns ->
+        if (pcId != null) conns[pcId]?.telemetry ?: defaultTelemetry else defaultTelemetry
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, defaultTelemetry)
+
+    val selectedCpuTempHistory: StateFlow<List<Float>> = combine(selectedPcId, pcConnections) { pcId, conns ->
+        if (pcId != null) conns[pcId]?.cpuTempHistory ?: defaultEmptyList else defaultEmptyList
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, defaultEmptyList)
+
+    val selectedGpuTempHistory: StateFlow<List<Float>> = combine(selectedPcId, pcConnections) { pcId, conns ->
+        if (pcId != null) conns[pcId]?.gpuTempHistory ?: defaultEmptyList else defaultEmptyList
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, defaultEmptyList)
+
+    val selectedRamHistory: StateFlow<List<Float>> = combine(selectedPcId, pcConnections) { pcId, conns ->
+        if (pcId != null) conns[pcId]?.ramHistory ?: defaultEmptyList else defaultEmptyList
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, defaultEmptyList)
+
+    val selectedGpuLoadHistory: StateFlow<List<Float>> = combine(selectedPcId, pcConnections) { pcId, conns ->
+        if (pcId != null) conns[pcId]?.gpuLoadHistory ?: defaultEmptyList else defaultEmptyList
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, defaultEmptyList)
+
+    val selectedCpuFreqHistory: StateFlow<List<Float>> = combine(selectedPcId, pcConnections) { pcId, conns ->
+        if (pcId != null) conns[pcId]?.cpuFreqHistory ?: defaultEmptyList else defaultEmptyList
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, defaultEmptyList)
+
+    val connectionState: StateFlow<ConnectionState> = combine(selectedPcId, pcConnections) { pcId, conns ->
+        if (pcId != null) conns[pcId]?.connectionState ?: defaultConnectionState else defaultConnectionState
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, defaultConnectionState)
+
+    // Legacy single-PC alias flows (backward compatibility)
+    val telemetry: StateFlow<TelemetryData> = selectedTelemetry
+    val cpuTempHistory = selectedCpuTempHistory
+    val gpuTempHistory = selectedGpuTempHistory
+    val ramHistory = selectedRamHistory
+    val gpuLoadHistory = selectedGpuLoadHistory
+    val cpuFreqHistory = selectedCpuFreqHistory
+
+    // Legacy serverIp / macAddress
+    private val _serverIp = MutableStateFlow(prefs.getString("last_ip", "") ?: "")
+    val serverIp: StateFlow<String> = _serverIp.asStateFlow()
+
+    private val _macAddress = MutableStateFlow(prefs.getString("last_mac", "AA:BB:CC:DD:EE:FF") ?: "AA:BB:CC:DD:EE:FF")
+    val macAddress: StateFlow<String> = _macAddress.asStateFlow()
+
+    private val _errorMessage = MutableStateFlow<String?>(null)
+    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
+    // ── Remote Console ─────────────────────────────────────────────
+    private val _selectedShell = MutableStateFlow("powershell")
+    val selectedShell: StateFlow<String> = _selectedShell.asStateFlow()
+
+    private val _consoleHistory = MutableStateFlow<List<ConsoleOutputEntry>>(emptyList())
+    val consoleHistory: StateFlow<List<ConsoleOutputEntry>> = _consoleHistory.asStateFlow()
+
+    private val _isExecuting = MutableStateFlow(false)
+    val isExecuting: StateFlow<Boolean> = _isExecuting.asStateFlow()
+
+    private var pendingShell = "powershell"
+    private var pendingCmd = ""
+
+    // ── Power Control & WoL ────────────────────────────────────────
+    private val _powerStatus = MutableStateFlow<String?>(null)
+    val powerStatus: StateFlow<String?> = _powerStatus.asStateFlow()
+
+    // ── WebSocket clients per PC ───────────────────────────────────
+    private val webSocketClients = mutableMapOf<String, TelemetryWebSocketClient>()
+
+    // ── Initialization & Auto-Connect ──────────────────────────────
+    init {
+        viewModelScope.launch {
+            // Check legacy migration
+            val legacyIp = prefs.getString("last_ip", null)
+            val legacyMac = prefs.getString("last_mac", null)
+            pcRepo.checkAndMigrateLegacy(legacyIp, legacyMac)
+
+            // Keep selectedPcId in sync with profiles and activeProfileId
+            combine(profiles, activeProfileId) { list, activeId ->
+                Pair(list, activeId)
+            }.collect { (list, activeId) ->
+                if (list.isEmpty()) {
+                    _selectedPcId.value = null
+                } else {
+                    val currentSelected = _selectedPcId.value
+                    val targetId = when {
+                        currentSelected != null && list.any { it.id == currentSelected } -> currentSelected
+                        activeId != null && list.any { it.id == activeId } -> activeId
+                        else -> list.first().id
+                    }
+                    if (_selectedPcId.value != targetId) {
+                        _selectedPcId.value = targetId
+                    }
+                }
+            }
+        }
+
+        // Auto-connect to selected PC upon launch
+        viewModelScope.launch {
+            val initialPcId = selectedPcId.filterNotNull().first()
+            if (_pcConnections.value[initialPcId]?.isConnected != true) {
+                connectPc(initialPcId)
+            }
+        }
+    }
+
+    // ── PC Profile Management ──────────────────────────────────────
+
+    fun addProfile(
+        name: String,
+        ip: String,
+        mac: String = "",
+        icon: PcIcon = PcIcon.COMPUTER,
+        accentColor: Long? = null
+    ) {
+        viewModelScope.launch {
+            val color = accentColor ?: pcRepo.nextColor()
+            val profile = PcProfile(
+                name = name.trim(),
+                ip = ip.trim(),
+                macAddress = mac.trim(),
+                icon = icon,
+                accentColor = color
+            )
+            pcRepo.addProfile(profile)
+            _selectedPcId.value = profile.id
+            connectPc(profile.id)
+        }
+    }
+
+    fun updateProfile(profile: PcProfile) {
+        viewModelScope.launch {
+            pcRepo.updateProfile(profile)
+            // If the IP of the currently connected PC changed, reconnect
+            val client = webSocketClients[profile.id]
+            if (client?.isConnected == true) {
+                connectPc(profile.id)
+            }
+        }
+    }
+
+    fun removeProfile(id: String) {
+        viewModelScope.launch {
+            disconnectPc(id)
+            pcRepo.removeProfile(id)
+        }
+    }
+
+    fun selectProfile(id: String?, autoConnect: Boolean = true) {
+        viewModelScope.launch {
+            _selectedPcId.value = id
+            if (id != null) {
+                pcRepo.setActiveProfileId(id)
+                if (autoConnect && _pcConnections.value[id]?.isConnected != true) {
+                    connectPc(id)
+                }
+            }
+        }
+    }
+
+    fun togglePcConnection(pcId: String) {
+        val conn = _pcConnections.value[pcId]
+        if (conn?.isConnected == true || conn?.isConnecting == true) {
+            disconnectPc(pcId)
+        } else {
+            connectPc(pcId)
+        }
+    }
+
+    fun retryConnection() {
+        _selectedPcId.value?.let { connectPc(it) }
+    }
+
+    // ── Connection per PC ────────────────────────────────────────────
+
+    fun connectPc(pcId: String) {
+        viewModelScope.launch {
+            val profile = profiles.value.find { it.id == pcId } ?: return@launch
+            _errorMessage.value = null
+
+            // Set state to CONNECTING immediately for responsive UI
+            val currentConn = _pcConnections.value[pcId] ?: PcConnectionState(pcId = pcId)
+            _pcConnections.value = _pcConnections.value + (pcId to currentConn.copy(connectionState = ConnectionState.CONNECTING))
+
+            // Clean up existing client if present
+            webSocketClients.remove(pcId)?.disconnect()
+
+            val client = TelemetryWebSocketClient(
+                onMessage = { msg -> handleIncomingMessage(pcId, msg) },
+                onConnected = {
+                    val conn = (_pcConnections.value[pcId] ?: PcConnectionState(pcId = pcId))
+                        .copy(connectionState = ConnectionState.CONNECTED)
+                    _pcConnections.value = _pcConnections.value + (pcId to conn)
+                    viewModelScope.launch { pcRepo.updateLastConnected(pcId) }
+                },
+                onDisconnected = {
+                    val conn = (_pcConnections.value[pcId] ?: PcConnectionState(pcId = pcId))
+                        .copy(connectionState = ConnectionState.DISCONNECTED)
+                    _pcConnections.value = _pcConnections.value + (pcId to conn)
+                },
+                onError = { error ->
+                    _errorMessage.value = error
+                    val conn = (_pcConnections.value[pcId] ?: PcConnectionState(pcId = pcId))
+                        .copy(connectionState = ConnectionState.DISCONNECTED)
+                    _pcConnections.value = _pcConnections.value + (pcId to conn)
+                }
+            )
+            webSocketClients[pcId] = client
+            client.connect(profile.ip)
+        }
+    }
+
+    fun disconnectPc(pcId: String) {
+        val client = webSocketClients.remove(pcId)
+        client?.disconnect()
+        val conn = (_pcConnections.value[pcId] ?: PcConnectionState(pcId = pcId))
+            .copy(connectionState = ConnectionState.DISCONNECTED)
+        _pcConnections.value = _pcConnections.value + (pcId to conn)
+    }
+
+    // ── Message Handling per PC ───────────────────────────────────────
+
+    private fun handleIncomingMessage(pcId: String, raw: String) {
+        try {
+            val packet = gson.fromJson(raw, ServerMessage::class.java)
+            val currentConn = _pcConnections.value[pcId] ?: PcConnectionState(pcId = pcId, connectionState = ConnectionState.CONNECTED)
+
+            when (packet.type) {
+                "telemetry" -> {
+                    packet.data?.let { data ->
+                        val h = updateHistories(currentConn, data)
+                        val final = currentConn.copy(
+                            connectionState = ConnectionState.CONNECTED,
+                            telemetry = data,
+                            cpuTempHistory = h.cpuTempHistory,
+                            gpuTempHistory = h.gpuTempHistory,
+                            ramHistory = h.ramHistory,
+                            gpuLoadHistory = h.gpuLoadHistory,
+                            cpuFreqHistory = h.cpuFreqHistory
+                        )
+                        _pcConnections.value = _pcConnections.value + (pcId to final)
+
+                        // Auto-learn MAC address from telemetry for WoL
+                        data.macAddress?.let { mac ->
+                            if (mac.isNotBlank() && mac != "00:00:00:00:00:00") {
+                                val prof = profiles.value.find { it.id == pcId }
+                                if (prof != null && (prof.macAddress.isBlank() || prof.macAddress != mac)) {
+                                    viewModelScope.launch {
+                                        pcRepo.updateProfile(prof.copy(macAddress = mac))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                "exec_result" -> {
+                    _isExecuting.value = false
+                    val entry = ConsoleOutputEntry(
+                        shell = pendingShell,
+                        command = pendingCmd,
+                        output = packet.output ?: "",
+                        error = packet.error ?: "",
+                        exitCode = packet.exitCode ?: 0
+                    )
+                    _consoleHistory.value = _consoleHistory.value + entry
+                }
+                "power_result" -> {
+                    _powerStatus.value = packet.message ?: (if (packet.success == true) "Действие выполнено" else "Ошибка")
+                }
+                else -> {
+                    // Fallback for direct telemetry JSON without type
+                    if (raw.contains("\"cpu\"") && raw.contains("\"gpu\"")) {
+                        val direct = gson.fromJson(raw, TelemetryData::class.java)
+                        val h = updateHistories(currentConn, direct)
+                        val final = currentConn.copy(
+                            connectionState = ConnectionState.CONNECTED,
+                            telemetry = direct,
+                            cpuTempHistory = h.cpuTempHistory,
+                            gpuTempHistory = h.gpuTempHistory,
+                            ramHistory = h.ramHistory,
+                            gpuLoadHistory = h.gpuLoadHistory,
+                            cpuFreqHistory = h.cpuFreqHistory
+                        )
+                        _pcConnections.value = _pcConnections.value + (pcId to final)
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    // ── Command and Power Execution ───────────────────────────────────
+
+    fun executeCommand(command: String) {
+        val cmd = command.trim()
+        if (cmd.isEmpty()) return
+        val activePc = _selectedPcId.value ?: return
+        val conns = _pcConnections.value[activePc]
+        if (conns?.isConnected != true) return
+
+        val shell = _selectedShell.value
+        pendingShell = shell
+        pendingCmd = cmd
+        _isExecuting.value = true
+
+        val req = ExecCommandRequest(shell = shell, command = cmd)
+        webSocketClients[activePc]?.send(gson.toJson(req))
+    }
+
+    fun sendPowerAction(action: String) {
+        val activePc = _selectedPcId.value ?: return
+        val conns = _pcConnections.value[activePc]
+        if (conns?.isConnected != true) return
+        val req = PowerActionRequest(action = action)
+        webSocketClients[activePc]?.send(gson.toJson(req))
+    }
+
+    fun sendWakeOnLan(targetPcId: String? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val pcId = targetPcId ?: _selectedPcId.value
+            val profile = profiles.value.find { it.id == pcId }
+            val mac = profile?.macAddress?.takeIf { it.isNotBlank() } ?: _macAddress.value
+
+            if (mac.isBlank() || mac == "00:00:00:00:00:00") {
+                _powerStatus.value = "Ошибка: MAC-адрес не указан. Подключитесь к ПК один раз или укажите MAC вручную."
+                return@launch
+            }
+
+            try {
+                val cleanMac = mac.replace("[:-]".toRegex(), "")
+                if (cleanMac.length != 12) {
+                    _powerStatus.value = "Неверный формат MAC: $mac"
+                    return@launch
+                }
+
+                val macBytes = ByteArray(6)
+                for (i in 0 until 6) {
+                    macBytes[i] = cleanMac.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+                }
+
+                val bytes = ByteArray(6 + 16 * macBytes.size)
+                for (i in 0 until 6) {
+                    bytes[i] = 0xff.toByte()
+                }
+                for (i in 6 until bytes.size step macBytes.size) {
+                    System.arraycopy(macBytes, 0, bytes, i, macBytes.size)
+                }
+
+                val broadcastIp = InetAddress.getByName("255.255.255.255")
+                DatagramSocket().use { socket ->
+                    socket.broadcast = true
+                    val packet9 = DatagramPacket(bytes, bytes.size, broadcastIp, 9)
+                    socket.send(packet9)
+                    val packet7 = DatagramPacket(bytes, bytes.size, broadcastIp, 7)
+                    socket.send(packet7)
+                }
+                val name = profile?.displayName ?: mac
+                _powerStatus.value = "Сигнал Wake-on-LAN отправлен: $name"
+            } catch (e: Exception) {
+                _powerStatus.value = "Ошибка Wake-on-LAN: ${e.message}"
+            }
+        }
+    }
+
+    fun updateIp(ip: String) {
+        _serverIp.value = ip
+    }
+
+    fun updateMac(mac: String) {
+        _macAddress.value = mac.trim()
+        prefs.edit().putString("last_mac", mac.trim()).apply()
+        _selectedPcId.value?.let { pcId ->
+            profiles.value.find { it.id == pcId }?.let { prof ->
+                viewModelScope.launch {
+                    pcRepo.updateProfile(prof.copy(macAddress = mac.trim()))
+                }
+            }
+        }
+    }
+
+    fun setShell(shell: String) {
+        _selectedShell.value = shell
+    }
+
+    fun clearConsole() {
+        _consoleHistory.value = emptyList()
+    }
+
+    fun dismissPowerStatus() {
+        _powerStatus.value = null
+    }
+
+    fun dismissErrorMessage() {
+        _errorMessage.value = null
+    }
+
+    private fun updateHistories(
+        conn: PcConnectionState,
+        data: TelemetryData
+    ): PcConnectionState {
+        val cpuTemp = conn.cpuTempHistory.toMutableList()
+        val gpuTemp = conn.gpuTempHistory.toMutableList()
+        val ram = conn.ramHistory.toMutableList()
+        val gpuLoad = conn.gpuLoadHistory.toMutableList()
+        val cpuFreq = conn.cpuFreqHistory.toMutableList()
+
+        data.cpu.temperature?.let { addH(cpuTemp, it) }
+        data.cpu.frequency?.let { addH(cpuFreq, it) }
+        data.gpu.temperature?.let { addH(gpuTemp, it) }
+        data.gpu.usagePercent?.let { addH(gpuLoad, it) }
+        data.ram.usagePercent?.let { addH(ram, it) }
+
+        return conn.copy(
+            cpuTempHistory = cpuTemp,
+            gpuTempHistory = gpuTemp,
+            ramHistory = ram,
+            gpuLoadHistory = gpuLoad,
+            cpuFreqHistory = cpuFreq
+        )
+    }
+
+    private fun addH(list: MutableList<Float>, value: Float, maxSize: Int = 60) {
+        list.add(value)
+        while (list.size > maxSize) list.removeAt(0)
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        webSocketClients.values.forEach { it.disconnect() }
+        webSocketClients.clear()
+    }
+}
