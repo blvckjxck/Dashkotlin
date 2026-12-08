@@ -18,7 +18,6 @@ DashKotlin состоит из двух независимых частей:
 Dashkotlin/
 ├── AGENTS.md                          # Данное руководство для агентов
 ├── README.md                          # Пользовательская документация
-├── installer.bat                      # Корневой запуск установщика сервера
 ├── make_release.bat                   # Сборка файлов релиза (MSI + APK)
 ├── make_release.ps1                   # Логика сборки релиза
 │
@@ -52,7 +51,6 @@ Dashkotlin/
 └── server/                            # Сервер для Windows
     ├── server.py                      # Основной код сервера с CustomTkinter GUI и WebSocket
     ├── requirements.txt               # Зависимости (customtkinter, websockets, pythonnet, pyinstaller)
-    ├── installer.bat                  # Автоматическая установка и сборка EXE
     ├── build_msi.bat                  # Сборка MSI-установщика (WiX)
     ├── build_msi.ps1                  # Логика сборки MSI
     ├── installer/

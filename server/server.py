@@ -134,7 +134,7 @@ def init_monitor():
         raise FileNotFoundError(
             f"Папка 'lib' с LibreHardwareMonitorLib.dll не найдена!\n"
             f"Ожидаемый путь: {dll_dir}\n"
-            "Запустите installer.bat для автоматической установки."
+            "Переустановите DashKotlin Server через MSI-установщик из раздела Releases."
         )
 
     if dll_dir not in sys.path:

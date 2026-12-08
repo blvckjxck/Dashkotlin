@@ -12,7 +12,7 @@ cd /d "%~dp0"
 
 if not exist "lib\LibreHardwareMonitorLib.dll" (
     echo [!] Ошибка: lib\LibreHardwareMonitorLib.dll не найден!
-    echo     Сначала запустите installer.bat
+    echo     Библиотеки датчиков должны лежать в папке lib\ (они есть в репозитории).
     pause
     exit /b 1
 )

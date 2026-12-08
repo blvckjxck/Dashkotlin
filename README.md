@@ -21,7 +21,7 @@ DashKotlin — это система мониторинга и удалённо�
 - [Архитектура](#-архитектура)
 - [Быстрый старт](#-быстрый-старт)
   - [1. Установка сервера (Windows)](#1-установка-сервера-windows)
-  - [2. Сборка Android-приложения](#2-сборка-android-приложения)
+  - [2. Установка Android-приложения](#2-установка-android-приложения)
 - [Использование](#-использование)
 - [Протокол WebSocket](#-протокол-websocket)
 - [Структура проекта](#-структура-проекта)
@@ -88,9 +88,7 @@ DashKotlin — это система мониторинга и удалённо�
 
 ### 1. Установка сервера (Windows)
 
-#### Вариант А: Готовый установщик MSI (рекомендуется)
-
-Скачайте из раздела **Releases** репозитория файл **`DashKotlinServer-<версия>-x64.msi`** и запустите его двойным щелчком.
+Скачайте из раздела **Releases** файл **`DashKotlinServer-<версия>-x64.msi`** и запустите его двойным щелчком.
 
 Установщик автоматически:
 1. Скопирует сервер в `C:\Program Files\DashKotlin Server`
@@ -99,50 +97,18 @@ DashKotlin — это система мониторинга и удалённо�
 4. При обновлении корректно удалит предыдущую версию
 
 **Python и зависимости не нужны** — только права Администратора (UAC).
+
+После установки запустите **DashKotlin Server** с ярлыка на Рабочем столе или из меню «Пуск».
+
 Удаление: «Параметры → Приложения → DashKotlin Server».
 
 > Установщик не подписан сертификатом, поэтому Windows может показать предупреждение «Неизвестный издатель» — это нормально, нажмите «Да».
 
-#### Вариант Б: Автоматическая установка из исходников
+> Для разработчиков: запуск из исходников описан в разделе [Сборка из исходников](#-сборка-из-исходников).
 
-Запустите `installer.bat` **от имени Администратора**:
+### 2. Установка Android-приложения
 
-```powershell
-.\installer.bat
-```
-
-Скрипт автоматически:
-1. Проверит наличие **Python 3.12+** (если нет — предложит установить)
-2. Установит все pip-зависимости
-3. Скачает `LibreHardwareMonitorLib.dll` и `HidSharp.dll` с GitHub
-4. Добавит правило в **Брандмауэр Windows** для порта `5069/TCP`
-5. Соберёт `DashKotlinServer.exe` через PyInstaller
-6. Создаст ярлык **«DashKotlin Server»** на Рабочем столе
-
-#### Вариант В: Ручной запуск из исходников
-
-```powershell
-# 1. Установите Python 3.12+ с https://www.python.org/downloads/
-#    Обязательно отметьте "Add python.exe to PATH"
-
-# 2. Установите зависимости
-cd server
-pip install -r requirements.txt
-
-# 3. Скачайте LibreHardwareMonitor
-#    https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/download/v0.9.4/LibreHardwareMonitor-net472.zip
-#    Распакуйте LibreHardwareMonitorLib.dll и HidSharp.dll в папку lib\
-
-# 4. Добавьте правило брандмауэра
-netsh advfirewall firewall add rule name="DashKotlin Server" dir=in action=allow protocol=TCP localport=5069
-
-# 5. Запустите сервер
-python server.py
-```
-
-### 2. Сборка Android-приложения
-
-Готовый APK также публикуется в разделе Releases под именем `DashKotlin-<версия>.apk` — его можно сразу установить на телефон.
+Скачайте из раздела **Releases** файл `DashKotlin-<версия>.apk` и установите его на телефон (Android может попросить разрешить установку из неизвестного источника).
 
 Если хотите собрать приложение самостоятельно:
 
@@ -283,7 +249,6 @@ android/app/build/outputs/apk/debug/app-debug.apk
 ```
 DashKotlin/
 ├── README.md                          # Этот файл
-├── installer.bat                      # Корневой запуск установщика сервера
 ├── make_release.bat                   # Сборка файлов релиза (MSI + APK)
 ├── make_release.ps1                   # Логика сборки релиза
 │
@@ -317,13 +282,11 @@ DashKotlin/
 └── server/                            # Сервер для Windows
     ├── server.py                      # Основной код (GUI + WS)
     ├── requirements.txt               # Python-зависимости
-    ├── installer.bat                  # Автоматическая установка
     ├── build_exe.bat                  # Сборка EXE
     ├── build_msi.bat                  # Сборка MSI-установщика
     ├── build_msi.ps1                  # Логика сборки MSI
     ├── installer/
     │   └── DashKotlinServer.wxs      # Исходник MSI (WiX)
-    ├── setup.bat                      # Быстрый старт
     ├── DashKotlinServer.spec          # Конфиг PyInstaller
     ├── lib/                           # LibreHardwareMonitorLib.dll, HidSharp.dll
     └── dist/
@@ -417,7 +380,7 @@ pyinstaller --noconsole --onefile --uac-admin `
 1. **Температура CPU** — требует прав Администратора (MSR-регистры процессора)
 2. **Wake-on-LAN** — должен быть включён в BIOS и в настройках сетевого адаптера
 3. **Брандмауэр** — порт `5069/TCP` должен быть открыт для входящих соединений
-4. **Firewall** — правило для порта `5069/TCP` добавляется автоматически MSI-установщиком (или `installer.bat`)
+4. **Firewall** — правило для порта `5069/TCP` добавляется автоматически MSI-установщиком
 
 ---
 
