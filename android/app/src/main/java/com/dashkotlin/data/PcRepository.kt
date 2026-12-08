@@ -124,7 +124,7 @@ class PcRepository(private val context: Context) {
             val defaultProfile = PcProfile(
                 name = "Основной ПК",
                 ip = legacyIp.trim(),
-                macAddress = legacyMac?.trim() ?: "AA:BB:CC:DD:EE:FF",
+                macAddress = legacyMac?.trim() ?: "",
                 icon = PcIcon.COMPUTER,
                 accentColor = 0xFF2196F3L
             )

@@ -71,7 +71,7 @@ Dashkotlin/
     "timestamp": 1700000000000,
     "macAddress": "AA:BB:CC:DD:EE:FF",
     "cpu": {
-      "name": "AMD Ryzen 7 5800X",
+      "name": "Desktop CPU",
       "temperature": 54.2,
       "frequency": 4200.0,
       "cores": [
@@ -84,7 +84,7 @@ Dashkotlin/
       "usagePercent": 38.8
     },
     "gpu": {
-      "name": "NVIDIA GeForce RTX 3080",
+      "name": "Desktop GPU",
       "temperature": 58.0,
       "hotspotTemperature": 65.0,
       "vramTemperature": 68.0,

@@ -61,7 +61,7 @@ def is_admin() -> bool:
 
 
 def get_base_cpu_clock() -> float:
-    """Read nominal CPU clock from Windows registry (e.g. 3800 MHz for 5800X)."""
+    """Read nominal CPU clock from Windows registry (in MHz)."""
     try:
         key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0")
         mhz, _ = winreg.QueryValueEx(key, "~MHz")
@@ -340,7 +340,7 @@ def read_telemetry() -> dict | None:
         "timestamp": int(time.time() * 1000),
         "macAddress": get_mac_address(),
         "cpu": {
-            "name": "AMD Ryzen 7 5800X",
+            "name": "",
             "temperature": None,
             "frequency": None,
             "cores": []
@@ -877,7 +877,7 @@ class DashKotlinApp(ctk.CTk):
             cpu_frame, text="CPU", font=ctk.CTkFont(size=14, weight="bold"), text_color="#80CBC4"
         ).grid(row=0, column=0, padx=12, pady=6, sticky="w")
 
-        self.cpu_name_lbl = ctk.CTkLabel(cpu_frame, text="AMD Ryzen 7 5800X", font=ctk.CTkFont(size=12))
+        self.cpu_name_lbl = ctk.CTkLabel(cpu_frame, text="CPU", font=ctk.CTkFont(size=12))
         self.cpu_name_lbl.grid(row=0, column=1, padx=4, sticky="w")
 
         self.cpu_temp_lbl = ctk.CTkLabel(
@@ -920,7 +920,7 @@ class DashKotlinApp(ctk.CTk):
             gpu_frame, text="GPU", font=ctk.CTkFont(size=14, weight="bold"), text_color="#80CBC4"
         ).grid(row=0, column=0, padx=12, pady=6, sticky="w")
 
-        self.gpu_name_lbl = ctk.CTkLabel(gpu_frame, text="NVIDIA RTX 3080", font=ctk.CTkFont(size=12))
+        self.gpu_name_lbl = ctk.CTkLabel(gpu_frame, text="GPU", font=ctk.CTkFont(size=12))
         self.gpu_name_lbl.grid(row=0, column=1, padx=4, sticky="w")
 
         self.gpu_load_lbl = ctk.CTkLabel(
@@ -974,8 +974,9 @@ class DashKotlinApp(ctk.CTk):
             f"• MAC-адрес (Wake-on-LAN): {get_mac_address()}\n\n"
             "• Возможности:\n"
             "   - Физическая память ОЗУ (без учета файла подкачки)\n"
-            "   - Детализация по 8 ядрам CPU (частота, температура, нагрузка)\n"
-            "   - Сенсоры RTX 3080 (GPU Core, Hotspot, VRAM Temp, Load, VRAM)\n"
+            "   - Детализация по ядрам/потокам CPU (частота, температура, нагрузка)\n"
+            "   - Сенсоры GPU (Core, Hotspot, VRAM Temp, Load, VRAM)\n"
+            "   - Диспетчер задач (просмотр активных процессов и завершение задач)\n"
             "   - Удаленный терминал CMD и PowerShell с телефона\n"
             "   - Управление питанием ПК (Win+L замок, рестарт, выключение)\n"
             "   - Поддержка включения ПК по сети (Wake-on-LAN)\n\n"
@@ -1016,8 +1017,8 @@ class DashKotlinApp(ctk.CTk):
             self.monitor_ok = True
             data = read_telemetry()
             if data:
-                cpu_n = data['cpu'].get('name') or "AMD Ryzen 5800X"
-                gpu_n = data['gpu'].get('name') or "NVIDIA RTX 3080"
+                cpu_n = data['cpu'].get('name') or "CPU"
+                gpu_n = data['gpu'].get('name') or "GPU"
                 self._log(f"CPU: {cpu_n}")
                 self._log(f"GPU: {gpu_n}")
             self._log(f"MAC для Wake-on-LAN: {get_mac_address()}")

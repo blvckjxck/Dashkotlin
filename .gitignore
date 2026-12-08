@@ -1,0 +1,46 @@
+# Gradle / Android
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+.idea/
+*.iml
+.cxx/
+captures/
+.navigation/
+output.json
+
+# JVM crash / replay logs
+hs_err_pid*.log
+replay_pid*.log
+
+# Python / PyInstaller / Server build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+server/build/
+server/dist/
+server/start_server.bat
+
+# Keystores & secrets
+*.jks
+*.keystore
+.env
+.env.*
+
+# IDE / OS / Backups
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.bak
+*.tmp
+*.log

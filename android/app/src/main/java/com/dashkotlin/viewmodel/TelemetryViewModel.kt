@@ -142,7 +142,7 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
     private val _serverIp = MutableStateFlow(prefs.getString("last_ip", "") ?: "")
     val serverIp: StateFlow<String> = _serverIp.asStateFlow()
 
-    private val _macAddress = MutableStateFlow(prefs.getString("last_mac", "AA:BB:CC:DD:EE:FF") ?: "AA:BB:CC:DD:EE:FF")
+    private val _macAddress = MutableStateFlow(prefs.getString("last_mac", "") ?: "")
     val macAddress: StateFlow<String> = _macAddress.asStateFlow()
 
     private val _errorMessage = MutableStateFlow<String?>(null)
