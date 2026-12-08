@@ -50,9 +50,12 @@
     <Icon Id="DashKotlinIcon" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="DashKotlinIcon" />
 
-    <!-- Windows 10/11, 64-разрядная -->
+    <!-- 64-разрядная Windows 8.1+ (Windows 10/11 поддерживаются).
+         Порог 603, а не 1000: Windows Installer на современных Windows
+         нередко рапортует VersionNT = 603 (Windows 8.1), поэтому проверка
+         VersionNT >= 1000 ложно отказывала бы даже на Windows 11. -->
     <Condition Message="DashKotlin Server требует 64-разрядную Windows 10 или новее.">
-      <![CDATA[VersionNT64 AND VersionNT >= 1000]]>
+      <![CDATA[VersionNT64 AND VersionNT >= 603]]>
     </Condition>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
