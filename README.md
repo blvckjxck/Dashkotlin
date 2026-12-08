@@ -88,7 +88,22 @@ DashKotlin — это система мониторинга и удалённо�
 
 ### 1. Установка сервера (Windows)
 
-#### Вариант А: Автоматическая установка (рекомендуется)
+#### Вариант А: Готовый установщик MSI (рекомендуется)
+
+Скачайте из раздела **Releases** репозитория файл **`DashKotlinServer-<версия>-x64.msi`** и запустите его двойным щелчком.
+
+Установщик автоматически:
+1. Скопирует сервер в `C:\Program Files\DashKotlin Server`
+2. Создаст ярлыки в меню «Пуск» и на Рабочем столе
+3. Откроет порт `5069/TCP` в **Брандмауэре Windows**
+4. При обновлении корректно удалит предыдущую версию
+
+**Python и зависимости не нужны** — только права Администратора (UAC).
+Удаление: «Параметры → Приложения → DashKotlin Server».
+
+> Установщик не подписан сертификатом, поэтому Windows может показать предупреждение «Неизвестный издатель» — это нормально, нажмите «Да».
+
+#### Вариант Б: Автоматическая установка из исходников
 
 Запустите `installer.bat` **от имени Администратора**:
 
@@ -104,7 +119,7 @@ DashKotlin — это система мониторинга и удалённо�
 5. Соберёт `DashKotlinServer.exe` через PyInstaller
 6. Создаст ярлык **«DashKotlin Server»** на Рабочем столе
 
-#### Вариант Б: Ручная установка
+#### Вариант В: Ручной запуск из исходников
 
 ```powershell
 # 1. Установите Python 3.12+ с https://www.python.org/downloads/
@@ -126,6 +141,10 @@ python server.py
 ```
 
 ### 2. Сборка Android-приложения
+
+Готовый APK также публикуется в разделе Releases под именем `DashKotlin-<версия>.apk` — его можно сразу установить на телефон.
+
+Если хотите собрать приложение самостоятельно:
 
 ```powershell
 # Сборка Debug APK
@@ -265,6 +284,8 @@ android/app/build/outputs/apk/debug/app-debug.apk
 DashKotlin/
 ├── README.md                          # Этот файл
 ├── installer.bat                      # Корневой запуск установщика сервера
+├── make_release.bat                   # Сборка файлов релиза (MSI + APK)
+├── make_release.ps1                   # Логика сборки релиза
 │
 ├── android/                           # Android-приложение
 │   ├── app/
@@ -298,11 +319,16 @@ DashKotlin/
     ├── requirements.txt               # Python-зависимости
     ├── installer.bat                  # Автоматическая установка
     ├── build_exe.bat                  # Сборка EXE
+    ├── build_msi.bat                  # Сборка MSI-установщика
+    ├── build_msi.ps1                  # Логика сборки MSI
+    ├── installer/
+    │   └── DashKotlinServer.wxs      # Исходник MSI (WiX)
     ├── setup.bat                      # Быстрый старт
     ├── DashKotlinServer.spec          # Конфиг PyInstaller
     ├── lib/                           # LibreHardwareMonitorLib.dll, HidSharp.dll
     └── dist/
-        └── DashKotlinServer.exe       # Готовый автономный EXE
+        ├── DashKotlinServer.exe       # Готовый автономный EXE
+        └── DashKotlinServer-2.0.0-x64.msi  # Готовый установщик
 ```
 
 ---
@@ -322,10 +348,9 @@ DashKotlin/
 
 ### Сервер (Windows)
 - **ОС:** Windows 10/11 (64-bit)
-- **Python:** 3.12+
+- **Установка:** готовый `DashKotlinServer-<версия>-x64.msi` из Releases (Python не требуется)
 - **Права:** Администратор (для доступа к сенсорам CPU через MSR-регистры)
-- **Библиотеки:** `customtkinter`, `websockets`, `pythonnet`, `pyinstaller`, `pillow`
-- **DLL:** `LibreHardwareMonitorLib.dll`, `HidSharp.dll`
+- **Для сборки из исходников:** Python 3.12+, библиотеки `customtkinter`, `websockets`, `pythonnet`, `pyinstaller`, `pillow`, DLL `LibreHardwareMonitorLib.dll`, `HidSharp.dll`
 
 ### Android-приложение
 - **Минимальный Android:** 8.0 (API 26)
@@ -353,6 +378,12 @@ pyinstaller --noconsole --onefile --uac-admin `
     --add-data "lib;lib" `
     --collect-all customtkinter `
     server.py
+
+# Сборка MSI-установщика (WiX Toolset подтянется автоматически)
+.\server\build_msi.bat
+
+# Подготовка файлов релиза (MSI + APK) в папку release\
+.\make_release.bat -Version 2.0.0
 ```
 
 ### Android
@@ -386,7 +417,7 @@ pyinstaller --noconsole --onefile --uac-admin `
 1. **Температура CPU** — требует прав Администратора (MSR-регистры процессора)
 2. **Wake-on-LAN** — должен быть включён в BIOS и в настройках сетевого адаптера
 3. **Брандмауэр** — порт `5069/TCP` должен быть открыт для входящих соединений
-4. **Firewall** — правило добавляется автоматически при установке через `installer.bat`
+4. **Firewall** — правило для порта `5069/TCP` добавляется автоматически MSI-установщиком (или `installer.bat`)
 
 ---
 

@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DashKotlin Server - установщик MSI (WiX Toolset 3.14).
+
+  Сборка выполняется скриптом server\build_msi.bat (server\build_msi.ps1):
+    candle.exe -arch x64 -ext WixFirewallExtension -dVersion=2.0.0 -dExePath=... DashKotlinServer.wxs
+    light.exe  -ext WixFirewallExtension -out DashKotlinServer-2.0.0-x64.msi DashKotlinServer.wixobj
+
+  Установщик:
+    * копирует DashKotlinServer.exe в %ProgramFiles%\DashKotlin Server
+    * создаёт ярлыки в меню «Пуск» и на рабочем столе
+    * открывает порт 5069/TCP в брандмауэре Windows
+    * корректно обновляет/удаляет предыдущие версии
+-->
+<?ifndef Version ?>
+  <?define Version = "2.0.0" ?>
+<?endif?>
+<?ifndef ExePath ?>
+  <?define ExePath = "..\dist\DashKotlinServer.exe" ?>
+<?endif?>
+
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
+     xmlns:firewall="http://schemas.microsoft.com/wix/FirewallExtension">
+
+  <Product Id="*"
+           Name="DashKotlin Server"
+           Language="1049"
+           Codepage="1251"
+           Version="$(var.Version)"
+           Manufacturer="DashKotlin"
+           UpgradeCode="967A3FD2-ECC4-466A-8E58-06AD93EE14E4">
+
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perMachine"
+             Description="DashKotlin Server - мониторинг ПК и удалённое управление с Android"
+             Comments="Сервер мониторинга ПК для Android-приложения DashKotlin"
+             Keywords="DashKotlin,Server,Monitoring"
+             Manufacturer="DashKotlin" />
+
+    <!-- Автоматическое обновление: старая версия удаляется перед установкой новой -->
+    <MajorUpgrade DowngradeErrorMessage="Установлена более новая версия DashKotlin Server." />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Windows 10/11, 64-разрядная -->
+    <Condition Message="DashKotlin Server требует 64-разрядную Windows 10 или новее.">
+      <![CDATA[VersionNT64 AND VersionNT >= 1000]]>
+    </Condition>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="DashKotlin Server">
+          <Component Id="ServerExecutable" Guid="*" Win64="yes">
+            <File Id="DashKotlinServerExe"
+                  Source="$(var.ExePath)"
+                  KeyPath="yes">
+              <!-- Правило брандмауэра для WebSocket-сервера (порт 5069/TCP) -->
+              <firewall:FirewallException Id="DashKotlinFirewall"
+                                          Name="DashKotlin Server"
+                                          Port="5069"
+                                          Protocol="tcp"
+                                          Scope="any"
+                                          IgnoreFailure="yes" />
+            </File>
+          </Component>
+        </Directory>
+      </Directory>
+
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="DashKotlin Server">
+          <Component Id="ApplicationShortcuts" Guid="*">
+            <RegistryValue Root="HKCU"
+                           Key="Software\DashKotlin\DashKotlin Server"
+                           Name="Shortcuts"
+                           Type="integer"
+                           Value="1"
+                           KeyPath="yes" />
+            <Shortcut Id="StartMenuShortcut"
+                      Directory="ApplicationProgramsFolder"
+                      Name="DashKotlin Server"
+                      Description="Мониторинг ПК и удалённое управление"
+                      Target="[INSTALLFOLDER]DashKotlinServer.exe"
+                      WorkingDirectory="INSTALLFOLDER" />
+            <Shortcut Id="DesktopShortcut"
+                      Directory="DesktopFolder"
+                      Name="DashKotlin Server"
+                      Description="Мониторинг ПК и удалённое управление"
+                      Target="[INSTALLFOLDER]DashKotlinServer.exe"
+                      WorkingDirectory="INSTALLFOLDER" />
+            <RemoveFolder Id="RemoveApplicationProgramsFolder"
+                          Directory="ApplicationProgramsFolder"
+                          On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="DesktopFolder" />
+    </Directory>
+
+    <Feature Id="MainFeature" Title="DashKotlin Server" Level="1">
+      <ComponentRef Id="ServerExecutable" />
+      <ComponentRef Id="ApplicationShortcuts" />
+    </Feature>
+  </Product>
+</Wix>

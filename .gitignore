@@ -28,7 +28,9 @@ venv/
 env/
 server/build/
 server/dist/
+server/tools/
 server/start_server.bat
+release/
 
 # Keystores & secrets
 *.jks

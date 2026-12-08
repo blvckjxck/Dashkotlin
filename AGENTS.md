@@ -19,6 +19,8 @@ Dashkotlin/
 ├── AGENTS.md                          # Данное руководство для агентов
 ├── README.md                          # Пользовательская документация
 ├── installer.bat                      # Корневой запуск установщика сервера
+├── make_release.bat                   # Сборка файлов релиза (MSI + APK)
+├── make_release.ps1                   # Логика сборки релиза
 │
 ├── android/                           # Android-проект
 │   ├── app/
@@ -51,9 +53,14 @@ Dashkotlin/
     ├── server.py                      # Основной код сервера с CustomTkinter GUI и WebSocket
     ├── requirements.txt               # Зависимости (customtkinter, websockets, pythonnet, pyinstaller)
     ├── installer.bat                  # Автоматическая установка и сборка EXE
+    ├── build_msi.bat                  # Сборка MSI-установщика (WiX)
+    ├── build_msi.ps1                  # Логика сборки MSI
+    ├── installer/
+    │   └── DashKotlinServer.wxs      # Исходник MSI-установщика (WiX)
     ├── lib/                           # Библиотеки LibreHardwareMonitorLib.dll, HidSharp.dll
     └── dist/
-        └── DashKotlinServer.exe       # Скомпилированный автономный EXE
+        ├── DashKotlinServer.exe       # Скомпилированный автономный EXE
+        └── DashKotlinServer-2.0.0-x64.msi  # Собранный установщик
 ```
 
 ---
@@ -203,6 +210,17 @@ python server\server.py
 ```powershell
 cd server
 pyinstaller --noconsole --onefile --uac-admin --name "DashKotlinServer" --add-data "lib;lib" --collect-all customtkinter server.py
+```
+
+Для сборки MSI-установщика (WiX Toolset скачивается автоматически в `server/tools/`):
+```powershell
+server\build_msi.bat
+```
+Готовый файл: `server\dist\DashKotlinServer-<версия>-x64.msi`
+
+Для подготовки файлов релиза (MSI + APK) в папку `release\`:
+```powershell
+make_release.bat -Version 2.0.0
 ```
 
 ---
