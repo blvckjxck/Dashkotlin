@@ -750,6 +750,16 @@ class DashKotlinApp(ctk.CTk):
         self.title("DashKotlin Server v2.1")
         self.geometry("820x640")
         self.minsize(700, 540)
+
+        # Иконка окна: встроена в EXE, при запуске из исходников лежит в корне проекта
+        for icon in (resource_path("icon.ico"), os.path.join(resource_path(".."), "icon.ico")):
+            if os.path.exists(icon):
+                try:
+                    self.iconbitmap(icon)
+                except Exception:
+                    pass
+                break
+
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
 

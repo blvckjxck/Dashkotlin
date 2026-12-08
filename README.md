@@ -249,6 +249,8 @@ android/app/build/outputs/apk/debug/app-debug.apk
 ```
 DashKotlin/
 ├── README.md                          # Этот файл
+├── LICENSE                            # Лицензия MIT
+├── icon.ico                           # Иконка приложения (Windows/Android)
 ├── make_release.bat                   # Сборка файлов релиза (MSI + APK)
 ├── make_release.ps1                   # Логика сборки релиза
 │
@@ -386,7 +388,7 @@ pyinstaller --noconsole --onefile --uac-admin `
 
 ## 📄 Лицензия
 
-[Добавьте информацию о лицензии]
+Проект распространяется по лицензии [MIT](LICENSE).
 
 ---
 

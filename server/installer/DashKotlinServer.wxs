@@ -18,6 +18,9 @@
 <?ifndef ExePath ?>
   <?define ExePath = "..\dist\DashKotlinServer.exe" ?>
 <?endif?>
+<?ifndef IconPath ?>
+  <?define IconPath = "..\icon.ico" ?>
+<?endif?>
 
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
      xmlns:firewall="http://schemas.microsoft.com/wix/FirewallExtension">
@@ -42,6 +45,10 @@
     <MajorUpgrade DowngradeErrorMessage="Установлена более новая версия DashKotlin Server." />
 
     <MediaTemplate EmbedCab="yes" />
+
+    <!-- Иконка приложения в ярлыках и «Установка и удаление программ» -->
+    <Icon Id="DashKotlinIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="DashKotlinIcon" />
 
     <!-- Windows 10/11, 64-разрядная -->
     <Condition Message="DashKotlin Server требует 64-разрядную Windows 10 или новее.">
@@ -81,13 +88,15 @@
                       Name="DashKotlin Server"
                       Description="Мониторинг ПК и удалённое управление"
                       Target="[INSTALLFOLDER]DashKotlinServer.exe"
-                      WorkingDirectory="INSTALLFOLDER" />
+                      WorkingDirectory="INSTALLFOLDER"
+                      Icon="DashKotlinIcon" />
             <Shortcut Id="DesktopShortcut"
                       Directory="DesktopFolder"
                       Name="DashKotlin Server"
                       Description="Мониторинг ПК и удалённое управление"
                       Target="[INSTALLFOLDER]DashKotlinServer.exe"
-                      WorkingDirectory="INSTALLFOLDER" />
+                      WorkingDirectory="INSTALLFOLDER"
+                      Icon="DashKotlinIcon" />
             <RemoveFolder Id="RemoveApplicationProgramsFolder"
                           Directory="ApplicationProgramsFolder"
                           On="uninstall" />

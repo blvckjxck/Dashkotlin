@@ -12,7 +12,7 @@ cd /d "%~dp0"
 
 if not exist "lib\LibreHardwareMonitorLib.dll" (
     echo [!] Ошибка: lib\LibreHardwareMonitorLib.dll не найден!
-    echo     Библиотеки датчиков должны лежать в папке lib\ (они есть в репозитории).
+    echo     Библиотеки датчиков должны лежать в папке lib\ - они есть в репозитории.
     pause
     exit /b 1
 )
@@ -29,7 +29,9 @@ pyinstaller --noconsole ^
     --onefile ^
     --uac-admin ^
     --name "DashKotlinServer" ^
+    --icon "..\icon.ico" ^
     --add-data "lib;lib" ^
+    --add-data "..\icon.ico;." ^
     --collect-all customtkinter ^
     server.py
 

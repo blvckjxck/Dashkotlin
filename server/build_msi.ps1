@@ -35,6 +35,10 @@ if (-not (Test-Path $ExePath)) {
 }
 $ExePath = (Resolve-Path $ExePath).Path
 
+$IconPath = Join-Path $serverDir "..\icon.ico"
+if (-not (Test-Path $IconPath)) { throw "Не найден icon.ico: $IconPath" }
+$IconPath = (Resolve-Path $IconPath).Path
+
 if (-not $OutputPath) { $OutputPath = Join-Path $serverDir "dist\DashKotlinServer-$Version-x64.msi" }
 
 $candle = Join-Path $wixDir "candle.exe"
@@ -64,7 +68,7 @@ $wixobj = Join-Path $buildDir "DashKotlinServer.wixobj"
 
 # ── Компиляция и линковка ────────────────────────────────────────────────────
 Write-Host "[1/2] Компиляция WiX-исходника..."
-& $candle -nologo -arch x64 -ext WixFirewallExtension "-dVersion=$Version" "-dExePath=$ExePath" -out $wixobj $wxs
+& $candle -nologo -arch x64 -ext WixFirewallExtension "-dVersion=$Version" "-dExePath=$ExePath" "-dIconPath=$IconPath" -out $wixobj $wxs
 if ($LASTEXITCODE -ne 0) { throw "candle.exe завершился с ошибкой ($LASTEXITCODE)." }
 
 Write-Host "[2/2] Сборка MSI..."
