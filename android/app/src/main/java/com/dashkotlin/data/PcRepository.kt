@@ -26,6 +26,8 @@ class PcRepository(private val context: Context) {
         private val KEY_PROFILE_LIST = stringPreferencesKey("profile_list")
         private val KEY_ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
         private val KEY_COLOR_INDEX = intPreferencesKey("color_index")
+        private val KEY_TAB_CONFIGS = stringPreferencesKey("tab_configs")
+        private val KEY_DESK_SETTINGS = stringPreferencesKey("desk_settings")
     }
 
     // ─── Public API ────────────────────────────────────────────────────
@@ -128,6 +130,79 @@ class PcRepository(private val context: Context) {
             )
             saveProfiles(listOf(defaultProfile))
             setActiveProfileId(defaultProfile.id)
+        }
+    }
+
+    // ─── Tab Customization ─────────────────────────────────────────────
+
+    @Suppress("UNCHECKED_CAST")
+    fun getTabConfigs(): Flow<List<TabConfig>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[KEY_TAB_CONFIGS]
+        if (raw.isNullOrBlank()) {
+            TabConfig.defaults()
+        } else {
+            try {
+                val type = object : TypeToken<List<Map<String, Any>>>() {}.type
+                val list: List<Map<String, Any>> = gson.fromJson(raw, type)
+                val parsed = list.mapNotNull { obj ->
+                    val idStr = obj["id"] as? String ?: return@mapNotNull null
+                    val id = try {
+                        AppTabId.valueOf(idStr)
+                    } catch (_: IllegalArgumentException) {
+                        return@mapNotNull null
+                    }
+                    val iconStr = obj["icon"] as? String ?: id.defaultIcon.name
+                    val icon = try {
+                        TabIconOption.valueOf(iconStr)
+                    } catch (_: IllegalArgumentException) {
+                        id.defaultIcon
+                    }
+                    TabConfig(
+                        id = id,
+                        title = (obj["title"] as? String)?.takeIf { it.isNotBlank() } ?: id.defaultTitle,
+                        icon = icon,
+                        visible = obj["visible"] as? Boolean ?: true
+                    )
+                }
+                TabConfig.normalize(parsed)
+            } catch (_: Exception) {
+                TabConfig.defaults()
+            }
+        }
+    }
+
+    suspend fun saveTabConfigs(tabs: List<TabConfig>) {
+        val normalized = TabConfig.normalize(tabs)
+        context.dataStore.edit { prefs ->
+            prefs[KEY_TAB_CONFIGS] = gson.toJson(normalized)
+        }
+    }
+
+    // ─── Desk Mode Settings ────────────────────────────────────────────
+
+    fun getDeskModeSettings(): Flow<DeskModeSettings> = context.dataStore.data.map { prefs ->
+        val raw = prefs[KEY_DESK_SETTINGS]
+        if (raw.isNullOrBlank()) {
+            DeskModeSettings()
+        } else {
+            try {
+                val parsed = gson.fromJson(raw, DeskModeSettings::class.java)
+                DeskModeSettings(
+                    layoutStyle = parsed?.layoutStyle ?: DeskLayoutStyle.CLASSIC_HUD,
+                    oledPureBlack = parsed?.oledPureBlack ?: true,
+                    autoEnterOnLandscape = parsed?.autoEnterOnLandscape ?: false,
+                    keepScreenOn = parsed?.keepScreenOn ?: true,
+                    showSeconds = parsed?.showSeconds ?: true
+                )
+            } catch (_: Exception) {
+                DeskModeSettings()
+            }
+        }
+    }
+
+    suspend fun saveDeskModeSettings(settings: DeskModeSettings) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_DESK_SETTINGS] = gson.toJson(settings)
         }
     }
 }

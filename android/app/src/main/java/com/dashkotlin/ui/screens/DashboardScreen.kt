@@ -1,5 +1,11 @@
 package com.dashkotlin.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.view.WindowManager
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -20,12 +26,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.dashkotlin.data.*
 import com.dashkotlin.ui.components.*
 import com.dashkotlin.ui.theme.*
@@ -35,6 +48,12 @@ import com.dashkotlin.viewmodel.TelemetryViewModel
 import kotlinx.coroutines.launch
 
 // ─────────────────────────── Main Screen ─────────────────────────────
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,6 +66,7 @@ fun MainScreen(viewModel: TelemetryViewModel) {
     val telemetry by viewModel.telemetry.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
     val powerStatus by viewModel.powerStatus.collectAsState()
+    val processActionStatus by viewModel.processActionStatus.collectAsState()
 
     val cpuTempHistory by viewModel.selectedCpuTempHistory.collectAsState()
     val cpuFreqHistory by viewModel.selectedCpuFreqHistory.collectAsState()
@@ -54,17 +74,71 @@ fun MainScreen(viewModel: TelemetryViewModel) {
     val gpuTempHistory by viewModel.selectedGpuTempHistory.collectAsState()
     val gpuLoadHistory by viewModel.selectedGpuLoadHistory.collectAsState()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabConfigs by viewModel.tabConfigs.collectAsState()
+    val visibleTabs by viewModel.visibleTabs.collectAsState()
+    val selectedTabId by viewModel.selectedTabId.collectAsState()
+    val isDeskMode by viewModel.isDeskMode.collectAsState()
+    val deskSettings by viewModel.deskSettings.collectAsState()
+
     var showAddPcDialog by remember { mutableStateOf(false) }
     var showManagePcDialog by remember { mutableStateOf<String?>(null) }
     var showPcSelectorDialog by remember { mutableStateOf(false) }
+    var showTabEditorDialog by remember { mutableStateOf(false) }
     var dashboardMode by remember { mutableStateOf(false) }
+    var suppressedAutoDeskInLandscape by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    val context = LocalContext.current
+    val view = LocalView.current
+    val configuration = LocalConfiguration.current
 
     // Ensure selectedPcId is assigned if profiles exist
     val currentProfile = remember(profiles, selectedPcId) {
         profiles.find { it.id == selectedPcId } ?: profiles.firstOrNull()
+    }
+
+    // Apply orientation, keep-screen-on, and immersive fullscreen when Desk Mode is active
+    DisposableEffect(isDeskMode, deskSettings.keepScreenOn) {
+        val activity = context.findActivity()
+        if (activity != null) {
+            val window = activity.window
+            val controller = WindowCompat.getInsetsController(window, view)
+            if (isDeskMode) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                if (deskSettings.keepScreenOn) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            } else {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {
+            val act = context.findActivity()
+            if (act != null && isDeskMode) {
+                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                act.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                WindowCompat.getInsetsController(act.window, view)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    // Optional auto-enter Desk Mode when device rotates to landscape
+    LaunchedEffect(configuration.orientation, deskSettings.autoEnterOnLandscape) {
+        val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (!isLandscape) {
+            suppressedAutoDeskInLandscape = false
+        } else if (deskSettings.autoEnterOnLandscape && !isDeskMode && !suppressedAutoDeskInLandscape) {
+            viewModel.setDeskMode(true)
+        }
     }
 
     LaunchedEffect(currentProfile?.id, selectedPcId) {
@@ -82,10 +156,47 @@ fun MainScreen(viewModel: TelemetryViewModel) {
         }
     }
 
+    LaunchedEffect(processActionStatus) {
+        processActionStatus?.let {
+            scope.launch {
+                snackbarHostState.showSnackbar(it)
+                viewModel.dismissProcessActionStatus()
+            }
+        }
+    }
+
     LaunchedEffect(profiles.size) {
         if (profiles.isEmpty()) {
             dashboardMode = false
         }
+    }
+
+    if (isDeskMode) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            DeskModeScreen(
+                viewModel = viewModel,
+                profiles = profiles,
+                currentProfile = currentProfile,
+                connectionState = connectionState,
+                telemetry = telemetry,
+                cpuTempHistory = cpuTempHistory,
+                gpuTempHistory = gpuTempHistory,
+                gpuLoadHistory = gpuLoadHistory,
+                ramHistory = ramHistory,
+                deskSettings = deskSettings,
+                onExitDeskMode = {
+                    suppressedAutoDeskInLandscape = true
+                    viewModel.setDeskMode(false)
+                }
+            )
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(16.dp)
+            )
+        }
+        return
     }
 
     Scaffold(
@@ -99,6 +210,9 @@ fun MainScreen(viewModel: TelemetryViewModel) {
                 onOpenSelector = { showPcSelectorDialog = true },
                 onAddPc = { showAddPcDialog = true },
                 onToggleDashboard = { dashboardMode = !dashboardMode },
+                onEnterDeskMode = { viewModel.setDeskMode(true) },
+                onOpenTabEditor = { showTabEditorDialog = true },
+                onManageCurrentPc = { currentProfile?.let { showManagePcDialog = it.id } },
                 onConnectCurrent = {
                     currentProfile?.let { viewModel.connectPc(it.id) }
                 },
@@ -110,24 +224,20 @@ fun MainScreen(viewModel: TelemetryViewModel) {
         bottomBar = {
             if (!dashboardMode && connectionState == ConnectionState.CONNECTED && currentProfile != null) {
                 NavigationBar {
-                    NavigationBarItem(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        icon = { Icon(Icons.Default.Speed, contentDescription = null) },
-                        label = { Text("Датчики") }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        icon = { Icon(Icons.Default.Terminal, contentDescription = null) },
-                        label = { Text("Терминал") }
-                    )
-                    NavigationBarItem(
-                        selected = selectedTab == 2,
-                        onClick = { selectedTab = 2 },
-                        icon = { Icon(Icons.Default.PowerSettingsNew, contentDescription = null) },
-                        label = { Text("Питание") }
-                    )
+                    visibleTabs.forEach { tab ->
+                        NavigationBarItem(
+                            selected = selectedTabId == tab.id,
+                            onClick = { viewModel.selectTab(tab.id) },
+                            icon = { Icon(tab.icon.toImageVector(), contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = tab.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -229,8 +339,8 @@ fun MainScreen(viewModel: TelemetryViewModel) {
                     }
 
                     // Tabs
-                    when (selectedTab) {
-                        0 -> TelemetryTab(
+                    when (selectedTabId) {
+                        AppTabId.TELEMETRY -> TelemetryTab(
                             viewModel = viewModel,
                             telemetry = telemetry,
                             tempHistory = cpuTempHistory,
@@ -239,11 +349,16 @@ fun MainScreen(viewModel: TelemetryViewModel) {
                             gpuTempHistory = gpuTempHistory,
                             gpuLoadHistory = gpuLoadHistory
                         )
-                        1 -> TerminalTab(
+                        AppTabId.PROCESSES -> ProcessesTab(
+                            viewModel = viewModel,
+                            telemetry = telemetry,
+                            currentProfile = currentProfile
+                        )
+                        AppTabId.TERMINAL -> TerminalTab(
                             viewModel = viewModel,
                             currentProfile = currentProfile
                         )
-                        2 -> PowerTab(
+                        AppTabId.POWER -> PowerTab(
                             viewModel = viewModel,
                             currentProfile = currentProfile
                         )
@@ -254,6 +369,20 @@ fun MainScreen(viewModel: TelemetryViewModel) {
     }
 
     // Dialogs
+    if (showTabEditorDialog) {
+        TabEditorDialog(
+            initialTabs = tabConfigs,
+            onDismiss = { showTabEditorDialog = false },
+            onSave = { updated ->
+                viewModel.saveTabConfigs(updated)
+                showTabEditorDialog = false
+            },
+            onReset = {
+                viewModel.resetTabConfigs()
+            }
+        )
+    }
+
     if (showAddPcDialog) {
         AddPcDialog(
             onDismiss = { showAddPcDialog = false },
@@ -330,9 +459,14 @@ private fun PcTopBar(
     onOpenSelector: () -> Unit,
     onAddPc: () -> Unit,
     onToggleDashboard: () -> Unit,
+    onEnterDeskMode: () -> Unit,
+    onOpenTabEditor: () -> Unit,
+    onManageCurrentPc: () -> Unit,
     onConnectCurrent: () -> Unit,
     onDisconnectCurrent: () -> Unit
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
     TopAppBar(
         title = {
             if (profiles.isNotEmpty()) {
@@ -357,7 +491,9 @@ private fun PcTopBar(
                             Text(
                                 text = "Дашборд (${profiles.size} ПК)",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         } else if (currentProfile != null) {
                             val pcColor = Color(currentProfile.accentColor)
@@ -373,7 +509,9 @@ private fun PcTopBar(
                                     Text(
                                         text = currentProfile.displayName,
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Box(
@@ -393,7 +531,9 @@ private fun PcTopBar(
                                     text = currentProfile.shortIp,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                    fontFamily = FontFamily.Monospace
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -451,15 +591,85 @@ private fun PcTopBar(
                     }
                 }
 
-                if (profiles.size > 1) {
-                    IconButton(onClick = onToggleDashboard) {
+                IconButton(onClick = onEnterDeskMode) {
+                    Icon(
+                        imageVector = Icons.Default.DesktopWindows,
+                        contentDescription = "Настольный режим",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                IconButton(onClick = onOpenTabEditor) {
+                    Icon(
+                        imageVector = Icons.Default.Tune,
+                        contentDescription = "Редактировать вкладки"
+                    )
+                }
+
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
                         Icon(
-                            imageVector = if (dashboardMode) Icons.Default.ViewAgenda else Icons.Default.Dashboard,
-                            contentDescription = if (dashboardMode) "Обычный режим" else "Дашборд"
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Меню"
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Настольный режим (горизонт.)") },
+                            leadingIcon = { Icon(Icons.Default.DesktopWindows, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onEnterDeskMode()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Редактировать вкладки") },
+                            leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onOpenTabEditor()
+                            }
+                        )
+                        if (profiles.size > 1) {
+                            DropdownMenuItem(
+                                text = { Text(if (dashboardMode) "Обычный режим" else "Дашборд (все ПК)") },
+                                leadingIcon = {
+                                    Icon(
+                                        if (dashboardMode) Icons.Default.ViewAgenda else Icons.Default.Dashboard,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onToggleDashboard()
+                                }
+                            )
+                        }
+                        if (currentProfile != null) {
+                            DropdownMenuItem(
+                                text = { Text("Настройки ПК") },
+                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onManageCurrentPc()
+                                }
+                            )
+                        }
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Добавить ПК") },
+                            leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onAddPc()
+                            }
                         )
                     }
                 }
-
+            } else {
                 IconButton(onClick = onAddPc) {
                     Icon(
                         imageVector = Icons.Default.Add,

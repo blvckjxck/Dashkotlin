@@ -15,6 +15,7 @@ import asyncio
 import threading
 import subprocess
 import ctypes
+import ctypes.wintypes as wintypes
 import socket
 import winreg
 from datetime import datetime
@@ -555,6 +556,191 @@ def power_action(action: str) -> dict:
         return {"action": action, "success": False, "message": str(e)}
 
 
+# ─── Task Manager (Processes) ──────────────────────────────────────
+
+class _PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", wintypes.DWORD),
+        ("cntUsage", wintypes.DWORD),
+        ("th32ProcessID", wintypes.DWORD),
+        ("th32DefaultHeapID", ctypes.c_size_t),
+        ("th32ModuleID", wintypes.DWORD),
+        ("cntThreads", wintypes.DWORD),
+        ("th32ParentProcessID", wintypes.DWORD),
+        ("pcPriClassBase", wintypes.LONG),
+        ("dwFlags", wintypes.DWORD),
+        ("szExeFile", wintypes.WCHAR * 260),
+    ]
+
+
+class _PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+    _fields_ = [
+        ("cb", wintypes.DWORD),
+        ("PageFaultCount", wintypes.DWORD),
+        ("PeakWorkingSetSize", ctypes.c_size_t),
+        ("WorkingSetSize", ctypes.c_size_t),
+        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+        ("PagefileUsage", ctypes.c_size_t),
+        ("PeakPagefileUsage", ctypes.c_size_t),
+    ]
+
+
+_proc_cpu_cache: dict[int, tuple[int, float]] = {}
+_proc_cpu_lock = threading.Lock()
+
+
+def _get_window_titles_by_pid() -> dict[int, str]:
+    """Map PID -> primary visible window title."""
+    titles: dict[int, str] = {}
+    try:
+        user32 = ctypes.windll.user32
+        WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def _enum_cb(hwnd, _lparam):
+            if user32.IsWindowVisible(hwnd):
+                length = user32.GetWindowTextLengthW(hwnd)
+                if length > 0:
+                    buf = ctypes.create_unicode_buffer(length + 1)
+                    user32.GetWindowTextW(hwnd, buf, length + 1)
+                    title = buf.value.strip()
+                    if title:
+                        pid = ctypes.c_ulong()
+                        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                        if pid.value > 0 and pid.value not in titles:
+                            titles[pid.value] = title
+            return True
+
+        cb = WNDENUMPROC(_enum_cb)
+        user32.EnumWindows(cb, 0)
+    except Exception:
+        pass
+    return titles
+
+
+def get_processes_list() -> list[dict]:
+    """Enumerate active Windows processes with RAM, CPU%, and visible window title."""
+    k32 = ctypes.windll.kernel32
+    TH32CS_SNAPPROCESS = 0x00000002
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    PROCESS_VM_READ = 0x0010
+
+    snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if snap == ctypes.c_void_p(-1).value or snap == -1:
+        return []
+
+    window_titles = _get_window_titles_by_pid()
+    now = time.monotonic()
+    cpu_count = os.cpu_count() or 1
+    results: list[dict] = []
+    seen_pids: set[int] = set()
+
+    try:
+        pe = _PROCESSENTRY32W()
+        pe.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+        if not k32.Process32FirstW(snap, ctypes.byref(pe)):
+            return []
+
+        while True:
+            pid = int(pe.th32ProcessID)
+            name = pe.szExeFile
+            if pid > 0 and name:
+                seen_pids.add(pid)
+                mem_mb = 0.0
+                cpu_pct = 0.0
+
+                h_proc = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, False, pid)
+                if not h_proc:
+                    h_proc = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+
+                if h_proc:
+                    try:
+                        pmc = _PROCESS_MEMORY_COUNTERS()
+                        pmc.cb = ctypes.sizeof(_PROCESS_MEMORY_COUNTERS)
+                        if k32.K32GetProcessMemoryInfo(h_proc, ctypes.byref(pmc), pmc.cb):
+                            mem_mb = round(pmc.WorkingSetSize / (1024 * 1024), 1)
+
+                        ft_c, ft_e, ft_k, ft_u = (
+                            wintypes.FILETIME(),
+                            wintypes.FILETIME(),
+                            wintypes.FILETIME(),
+                            wintypes.FILETIME(),
+                        )
+                        if k32.GetProcessTimes(h_proc, ctypes.byref(ft_c), ctypes.byref(ft_e), ctypes.byref(ft_k), ctypes.byref(ft_u)):
+                            k_100ns = (ft_k.dwHighDateTime << 32) | ft_k.dwLowDateTime
+                            u_100ns = (ft_u.dwHighDateTime << 32) | ft_u.dwLowDateTime
+                            total_100ns = k_100ns + u_100ns
+
+                            with _proc_cpu_lock:
+                                prev = _proc_cpu_cache.get(pid)
+                                _proc_cpu_cache[pid] = (total_100ns, now)
+
+                            if prev is not None:
+                                prev_100ns, prev_t = prev
+                                dt = now - prev_t
+                                if dt > 0.05 and total_100ns >= prev_100ns:
+                                    cpu_sec = (total_100ns - prev_100ns) / 10_000_000.0
+                                    cpu_pct = round(min(100.0, max(0.0, (cpu_sec / (dt * cpu_count)) * 100.0)), 1)
+                    finally:
+                        k32.CloseHandle(h_proc)
+
+                title = window_titles.get(pid, "")
+                results.append({
+                    "pid": pid,
+                    "name": name,
+                    "title": title,
+                    "memoryMb": mem_mb,
+                    "cpuPercent": cpu_pct,
+                    "hasWindow": bool(title),
+                })
+
+            if not k32.Process32NextW(snap, ctypes.byref(pe)):
+                break
+    finally:
+        k32.CloseHandle(snap)
+
+    with _proc_cpu_lock:
+        stale = [p for p in _proc_cpu_cache if p not in seen_pids]
+        for p in stale:
+            _proc_cpu_cache.pop(p, None)
+
+    results.sort(key=lambda p: (-p["memoryMb"], p["name"].lower()))
+    return results
+
+
+def kill_process_by_pid(pid: int) -> dict:
+    """Terminate a process by PID using taskkill."""
+    try:
+        pid_int = int(pid)
+    except (TypeError, ValueError):
+        return {"pid": 0, "success": False, "message": "Некорректный PID процесса"}
+
+    if pid_int <= 4:
+        return {"pid": pid_int, "success": False, "message": f"Нельзя завершить системный процесс (PID {pid_int})"}
+    if pid_int == os.getpid():
+        return {"pid": pid_int, "success": False, "message": "Нельзя завершить сам сервер DashKotlin"}
+
+    try:
+        proc = subprocess.Popen(
+            ["taskkill", "/PID", str(pid_int), "/F"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            creationflags=0x08000000,
+        )
+        stdout_b, stderr_b = proc.communicate(timeout=10)
+        out = decode_bytes(stdout_b).strip()
+        err = decode_bytes(stderr_b).strip()
+        if proc.returncode == 0:
+            return {"pid": pid_int, "success": True, "message": out or f"Процесс (PID {pid_int}) завершен"}
+        return {"pid": pid_int, "success": False, "message": err or out or f"Ошибка завершения (код {proc.returncode})"}
+    except subprocess.TimeoutExpired:
+        return {"pid": pid_int, "success": False, "message": f"Таймаут завершения процесса PID {pid_int}"}
+    except Exception as e:
+        return {"pid": pid_int, "success": False, "message": str(e)}
+
+
 # ─── GUI Application ───────────────────────────────────────────────
 
 class DashKotlinApp(ctk.CTk):
@@ -938,6 +1124,25 @@ class DashKotlinApp(ctk.CTk):
             self._log(f"Питание [{action}] от {addr}")
             result = power_action(action)
             response = json.dumps({"type": "power_result", **result})
+            await ws.send(response)
+
+        elif msg_type == "get_processes":
+            loop = asyncio.get_running_loop()
+            procs = await loop.run_in_executor(None, get_processes_list)
+            response = json.dumps({
+                "type": "processes_list",
+                "processes": procs,
+                "totalCount": len(procs),
+                "timestamp": int(time.time() * 1000),
+            })
+            await ws.send(response)
+
+        elif msg_type == "kill_process":
+            pid = msg.get("pid")
+            self._log(f"Завершение процесса PID={pid} от {addr}")
+            loop = asyncio.get_running_loop()
+            result = await loop.run_in_executor(None, kill_process_by_pid, pid)
+            response = json.dumps({"type": "kill_process_result", **result})
             await ws.send(response)
 
     async def _broadcast_loop(self):

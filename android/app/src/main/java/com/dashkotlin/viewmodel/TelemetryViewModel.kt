@@ -30,7 +30,9 @@ data class PcConnectionState(
     val gpuTempHistory: List<Float> = emptyList(),
     val ramHistory: List<Float> = emptyList(),
     val gpuLoadHistory: List<Float> = emptyList(),
-    val cpuFreqHistory: List<Float> = emptyList()
+    val cpuFreqHistory: List<Float> = emptyList(),
+    val processes: List<ProcessInfo> = emptyList(),
+    val processesUpdatedAt: Long = 0L
 ) {
     val isConnected: Boolean get() = connectionState == ConnectionState.CONNECTED
     val isConnecting: Boolean get() = connectionState == ConnectionState.CONNECTING
@@ -91,6 +93,42 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
     val connectionState: StateFlow<ConnectionState> = combine(selectedPcId, pcConnections) { pcId, conns ->
         if (pcId != null) conns[pcId]?.connectionState ?: defaultConnectionState else defaultConnectionState
     }.stateIn(viewModelScope, SharingStarted.Eagerly, defaultConnectionState)
+
+    val selectedProcesses: StateFlow<List<ProcessInfo>> = combine(selectedPcId, pcConnections) { pcId, conns ->
+        if (pcId != null) conns[pcId]?.processes ?: emptyList() else emptyList()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val selectedProcessesUpdatedAt: StateFlow<Long> = combine(selectedPcId, pcConnections) { pcId, conns ->
+        if (pcId != null) conns[pcId]?.processesUpdatedAt ?: 0L else 0L
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
+
+    // ── Tab Customization & Navigation ─────────────────────────────
+    val tabConfigs: StateFlow<List<TabConfig>> = pcRepo.getTabConfigs()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TabConfig.defaults())
+
+    val visibleTabs: StateFlow<List<TabConfig>> = tabConfigs
+        .map { list ->
+            val visible = list.filter { it.visible }
+            visible.ifEmpty { listOf(TabConfig(AppTabId.TELEMETRY)) }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TabConfig.defaults())
+
+    private val _selectedTabId = MutableStateFlow(AppTabId.TELEMETRY)
+    val selectedTabId: StateFlow<AppTabId> = _selectedTabId.asStateFlow()
+
+    // ── Desk Mode (Horizontal Stand Mode) ──────────────────────────
+    private val _isDeskMode = MutableStateFlow(false)
+    val isDeskMode: StateFlow<Boolean> = _isDeskMode.asStateFlow()
+
+    val deskSettings: StateFlow<DeskModeSettings> = pcRepo.getDeskModeSettings()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, DeskModeSettings())
+
+    // ── Task Manager State ─────────────────────────────────────────
+    private val _isLoadingProcesses = MutableStateFlow(false)
+    val isLoadingProcesses: StateFlow<Boolean> = _isLoadingProcesses.asStateFlow()
+
+    private val _processActionStatus = MutableStateFlow<String?>(null)
+    val processActionStatus: StateFlow<String?> = _processActionStatus.asStateFlow()
 
     // Legacy single-PC alias flows (backward compatibility)
     val telemetry: StateFlow<TelemetryData> = selectedTelemetry
@@ -163,6 +201,15 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
             val initialPcId = selectedPcId.filterNotNull().first()
             if (_pcConnections.value[initialPcId]?.isConnected != true) {
                 connectPc(initialPcId)
+            }
+        }
+
+        // Keep selectedTabId always pointing to a visible tab
+        viewModelScope.launch {
+            visibleTabs.collect { visible ->
+                if (visible.isNotEmpty() && visible.none { it.id == _selectedTabId.value }) {
+                    _selectedTabId.value = visible.first().id
+                }
             }
         }
     }
@@ -330,6 +377,23 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
                 "power_result" -> {
                     _powerStatus.value = packet.message ?: (if (packet.success == true) "Действие выполнено" else "Ошибка")
                 }
+                "processes_list" -> {
+                    _isLoadingProcesses.value = false
+                    val final = currentConn.copy(
+                        connectionState = ConnectionState.CONNECTED,
+                        processes = packet.processes ?: emptyList(),
+                        processesUpdatedAt = packet.timestamp ?: System.currentTimeMillis()
+                    )
+                    _pcConnections.value = _pcConnections.value + (pcId to final)
+                }
+                "kill_process_result" -> {
+                    val ok = packet.success == true
+                    _processActionStatus.value = packet.message
+                        ?: if (ok) "Процесс завершен" else "Не удалось завершить процесс"
+                    if (ok && pcId == _selectedPcId.value) {
+                        requestProcesses(showLoader = false)
+                    }
+                }
                 else -> {
                     // Fallback for direct telemetry JSON without type
                     if (raw.contains("\"cpu\"") && raw.contains("\"gpu\"")) {
@@ -454,6 +518,75 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun dismissErrorMessage() {
         _errorMessage.value = null
+    }
+
+    // ── Task Manager Actions ────────────────────────────────────────
+
+    fun requestProcesses(showLoader: Boolean = false) {
+        val activePc = _selectedPcId.value ?: return
+        val conns = _pcConnections.value[activePc]
+        if (conns?.isConnected != true) return
+        if (showLoader) {
+            _isLoadingProcesses.value = true
+        }
+        val req = GetProcessesRequest()
+        val sent = webSocketClients[activePc]?.send(gson.toJson(req)) ?: false
+        if (!sent) {
+            _isLoadingProcesses.value = false
+        }
+    }
+
+    fun killProcess(pid: Int) {
+        val activePc = _selectedPcId.value ?: return
+        val conns = _pcConnections.value[activePc]
+        if (conns?.isConnected != true) return
+        val req = KillProcessRequest(pid = pid)
+        webSocketClients[activePc]?.send(gson.toJson(req))
+    }
+
+    fun dismissProcessActionStatus() {
+        _processActionStatus.value = null
+    }
+
+    // ── Tab Editing Actions ─────────────────────────────────────────
+
+    fun selectTab(tabId: AppTabId) {
+        _selectedTabId.value = tabId
+    }
+
+    fun saveTabConfigs(tabs: List<TabConfig>) {
+        viewModelScope.launch {
+            pcRepo.saveTabConfigs(tabs)
+        }
+    }
+
+    fun resetTabConfigs() {
+        viewModelScope.launch {
+            pcRepo.saveTabConfigs(TabConfig.defaults())
+        }
+    }
+
+    // ── Desk Mode Actions ───────────────────────────────────────────
+
+    fun setDeskMode(enabled: Boolean) {
+        _isDeskMode.value = enabled
+    }
+
+    fun toggleDeskMode() {
+        _isDeskMode.value = !_isDeskMode.value
+    }
+
+    fun updateDeskSettings(settings: DeskModeSettings) {
+        viewModelScope.launch {
+            pcRepo.saveDeskModeSettings(settings)
+        }
+    }
+
+    fun cycleDeskLayout() {
+        val styles = DeskLayoutStyle.entries
+        val current = deskSettings.value
+        val nextIdx = (styles.indexOf(current.layoutStyle) + 1) % styles.size
+        updateDeskSettings(current.copy(layoutStyle = styles[nextIdx]))
     }
 
     private fun updateHistories(

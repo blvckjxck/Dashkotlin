@@ -13,6 +13,15 @@ data class PowerActionRequest(
     val action: String
 )
 
+data class GetProcessesRequest(
+    val type: String = "get_processes"
+)
+
+data class KillProcessRequest(
+    val type: String = "kill_process",
+    val pid: Int
+)
+
 // ── Incoming Messages ──
 
 data class ServerMessage(
@@ -27,7 +36,21 @@ data class ServerMessage(
     // Power result payload
     val action: String? = null,
     val success: Boolean? = null,
-    val message: String? = null
+    val message: String? = null,
+    // Task Manager payload
+    val processes: List<ProcessInfo>? = null,
+    val totalCount: Int? = null,
+    val pid: Int? = null,
+    val timestamp: Long? = null
+)
+
+data class ProcessInfo(
+    val pid: Int = 0,
+    val name: String = "",
+    val title: String = "",
+    val memoryMb: Float = 0f,
+    val cpuPercent: Float = 0f,
+    val hasWindow: Boolean = false
 )
 
 data class TelemetryData(
