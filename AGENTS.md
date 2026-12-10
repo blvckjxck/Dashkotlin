@@ -162,7 +162,7 @@ Dashkotlin/
    * **Никогда** не используйте `flatMapLatest` с синхронными проверками `pcConnections.value[pcId] == null`, так как в момент первого вызова соединение еще не создано, что приводит к зависанию на заглушке `defaultTelemetry`.
 
 2. **Жизненный цикл WebSocket и Concurrency**:
-   * В [WebSocketClient.kt](file:///C:/projects/Dashkotlin/android/app/src/main/java/com/dashkotlin/data/WebSocketClient.kt) реализован механизм поколений соединений (`currentGeneration`). При любом новом вызове `connect()` или `disconnect()` счетчик инкрементируется. Все коллбэки от устаревших сокетов проверяют `gen == currentGeneration` и игнорируются при несовпадении.
+   * В [WebSocketClient.kt](android/app/src/main/java/com/dashkotlin/data/WebSocketClient.kt) реализован механизм поколений соединений (`currentGeneration`). При любом новом вызове `connect()` или `disconnect()` счетчик инкрементируется. Все коллбэки от устаревших сокетов проверяют `gen == currentGeneration` и игнорируются при несовпадении.
    * При принудительном отключении сокета вызывайте `webSocket.cancel()`, а не `webSocket.close(1000)`. Метод `close()` требует сетевого подтверждения от сервера и может зависнуть при мертвом соединении.
    * Не вызывайте `client.dispatcher.executorService.shutdown()`, так как это уничтожает разделяемый пул потоков для всех последующих соединений.
    * Таймеры повторного подключения запускаются через `Handler(Looper.getMainLooper())` с `postDelayed`, что позволяет отменять их мгновенно без создания неконтролируемых потоков (`Thread`).
@@ -189,12 +189,12 @@ Dashkotlin/
 
 Для компиляции Kotlin:
 ```powershell
-& "$env:USERPROFILE\.gradle\wrapper\dists\gradle-8.7-bin\bhs2wmbdwecv87pi65oeuq5iu\gradle-8.7\bin\gradle.bat" -p android compileDebugKotlin
+& .\android\gradlew.bat -p android compileDebugKotlin
 ```
 
 Для полной сборки Debug APK:
 ```powershell
-& "$env:USERPROFILE\.gradle\wrapper\dists\gradle-8.7-bin\bhs2wmbdwecv87pi65oeuq5iu\gradle-8.7\bin\gradle.bat" -p android assembleDebug
+& .\android\gradlew.bat -p android assembleDebug
 ```
 Собранный файл будет находиться по пути:
 `android/app/build/outputs/apk/debug/app-debug.apk`

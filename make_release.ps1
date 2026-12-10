@@ -51,7 +51,7 @@ if (-not $ApkPath) {
     $ApkPath = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 if (-not $ApkPath -or -not (Test-Path $ApkPath)) {
-    Write-Warning "APK не найден. Соберите приложение (gradle -p android assembleDebug / assembleRelease) и запустите скрипт снова."
+    Write-Warning "APK не найден. Соберите приложение (android\gradlew.bat assembleDebug / assembleRelease) и запустите скрипт снова."
     $ApkPath = $null
 } else {
     $ApkPath = (Resolve-Path $ApkPath).Path

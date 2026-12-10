@@ -1,2 +1,19 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Бинарные файлы не конвертировать
+*.dll binary
+*.exe binary
+*.msi binary
+*.png binary
+*.ico binary
+*.ttf binary
+*.jar binary
+
+# gradlew должен оставаться с LF на любой ОС
+gradlew text eol=lf
+gradlew.bat text eol=crlf
+
+# Windows-скрипты сборки — CRLF
+*.bat text eol=crlf
+*.ps1 text eol=crlf

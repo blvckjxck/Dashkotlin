@@ -29,7 +29,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontFamily
+import com.dashkotlin.ui.theme.MonoFontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -316,7 +316,7 @@ fun MainScreen(viewModel: TelemetryViewModel) {
                                         text = currentProfile.shortIp,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                        fontFamily = FontFamily.Monospace
+                                        fontFamily = MonoFontFamily
                                     )
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -531,7 +531,7 @@ private fun PcTopBar(
                                     text = currentProfile.shortIp,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = MonoFontFamily,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -777,7 +777,7 @@ private fun PcSelectorDialog(
                                         text = profile.shortIp,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                        fontFamily = FontFamily.Monospace
+                                        fontFamily = MonoFontFamily
                                     )
                                 }
                             }
@@ -946,7 +946,7 @@ private fun EmptyConnectionScreen(
             Text(
                 text = profile?.let { "IP-адрес: ${it.shortIp}" } ?: "",
                 style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = MonoFontFamily,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )
 
@@ -1139,7 +1139,7 @@ private fun DashboardView(
                                 Text(
                                     text = profile.shortIp,
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = MonoFontFamily,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                                 )
                             }
@@ -1240,7 +1240,7 @@ private fun DashboardView(
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = tempColor(telemetry.cpu.temperature),
-                                        fontFamily = FontFamily.Monospace
+                                        fontFamily = MonoFontFamily
                                     )
                                     LinearProgressIndicator(
                                         progress = { (telemetry.cpu.temperature?.div(100f) ?: 0f).coerceIn(0f, 1f) },
@@ -1266,7 +1266,7 @@ private fun DashboardView(
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = loadColor(telemetry.gpu.usagePercent),
-                                        fontFamily = FontFamily.Monospace
+                                        fontFamily = MonoFontFamily
                                     )
                                     LinearProgressIndicator(
                                         progress = { ((telemetry.gpu.usagePercent ?: 0f) / 100f).coerceIn(0f, 1f) },
@@ -1292,7 +1292,7 @@ private fun DashboardView(
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = loadColor(telemetry.ram.usagePercent),
-                                        fontFamily = FontFamily.Monospace
+                                        fontFamily = MonoFontFamily
                                     )
                                     LinearProgressIndicator(
                                         progress = { ((telemetry.ram.usagePercent ?: 0f) / 100f).coerceIn(0f, 1f) },
@@ -1881,7 +1881,7 @@ fun TerminalTab(
                     Text(
                         "Терминал готов к командам",
                         color = Color.Gray,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = MonoFontFamily,
                         fontSize = 13.sp
                     )
                 }
@@ -1913,7 +1913,7 @@ fun TerminalTab(
                 placeholder = {
                     Text(
                         if (selectedShell == "powershell") "PS > команда..." else "C:\\> команда...",
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = MonoFontFamily
                     )
                 },
                 singleLine = true,
@@ -1952,14 +1952,14 @@ fun ConsoleItemView(item: ConsoleOutputEntry) {
             Text(
                 text = "${item.shell.uppercase()} > ",
                 color = Color(0xFF4FC3F7),
-                fontFamily = FontFamily.Monospace,
+                fontFamily = MonoFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp
             )
             Text(
                 text = item.command,
                 color = Color.White,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = MonoFontFamily,
                 fontSize = 12.sp
             )
         }
@@ -1968,7 +1968,7 @@ fun ConsoleItemView(item: ConsoleOutputEntry) {
             Text(
                 text = item.output,
                 color = Color(0xFFE0E0E0),
-                fontFamily = FontFamily.Monospace,
+                fontFamily = MonoFontFamily,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(start = 12.dp, top = 2.dp)
             )
@@ -1978,7 +1978,7 @@ fun ConsoleItemView(item: ConsoleOutputEntry) {
             Text(
                 text = item.error,
                 color = Color(0xFFEF5350),
-                fontFamily = FontFamily.Monospace,
+                fontFamily = MonoFontFamily,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(start = 12.dp, top = 2.dp)
             )
@@ -2110,7 +2110,7 @@ fun PowerTab(
                         Text("Wake-on-LAN", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                         Text(
                             text = if (macAddress.isNotBlank()) "MAC: $macAddress" else "MAC не указан (определится при подключении)",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.primary
                         )

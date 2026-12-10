@@ -18,7 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import com.dashkotlin.ui.theme.MonoFontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -137,12 +137,12 @@ fun ProcessesTab(
                             Text(
                                 text = "Процесс: ${proc.name}",
                                 style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace
+                                fontFamily = MonoFontFamily
                             )
                             Text(
                                 text = "PID: ${proc.pid}  •  RAM: ${formatProcessMemory(proc.memoryMb)}  •  CPU: ${"%.1f".format(proc.cpuPercent)}%",
                                 style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = MonoFontFamily,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                             )
                         }
@@ -270,13 +270,13 @@ fun ProcessesTab(
                         Text(
                             text = "ОЗУ: %.1f / %.1f GB".format(ramUsed, ramTotal),
                             style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                         )
                         Text(
                             text = "%.0f%%".format(ramPct),
                             style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             color = loadColor(ramPct)
                         )
@@ -492,7 +492,7 @@ private fun ProcessListItem(
                         "PID ${process.pid}"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = MonoFontFamily,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -507,13 +507,13 @@ private fun ProcessListItem(
                     text = formatProcessMemory(process.memoryMb),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = MonoFontFamily,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = "CPU %.1f%%".format(process.cpuPercent),
                     style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = MonoFontFamily,
                     color = if (process.cpuPercent >= 5f) loadColor(process.cpuPercent)
                     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                 )

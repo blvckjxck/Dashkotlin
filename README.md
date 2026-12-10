@@ -28,6 +28,10 @@ DashKotlin — это система мониторинга и удалённо�
 - [Технологии](#-технологии)
 - [Требования](#-требования)
 - [Сборка из исходников](#-сборка-из-исходников)
+- [Тестовая конфигурация](#-тестовая-конфигурация)
+- [Известные ограничения](#-известные-ограничения)
+- [Безопасность](#-безопасность)
+- [Лицензия](#-лицензия)
 
 ---
 
@@ -110,14 +114,11 @@ DashKotlin — это система мониторинга и удалённо�
 
 Скачайте из раздела **Releases** файл `DashKotlin-<версия>.apk` и установите его на телефон (Android может попросить разрешить установку из неизвестного источника).
 
-Если хотите собрать приложение самостоятельно:
+Если хотите собрать приложение самостоятельно (нужны JDK 17 и Android SDK):
 
 ```powershell
-# Сборка Debug APK
-& "$env:USERPROFILE\.gradle\wrapper\dists\gradle-8.7-bin\bhs2wmbdwecv87pi65oeuq5iu\gradle-8.7\bin\gradle.bat" -p android assembleDebug
-
-# Или через Gradle wrapper (если настроен)
-# ./gradlew assembleDebug
+cd android
+.\gradlew.bat assembleDebug
 ```
 
 Собранный APK будет доступен по пути:
@@ -221,6 +222,28 @@ android/app/build/outputs/apk/debug/app-debug.apk
 }
 ```
 
+#### Список процессов
+```json
+{
+  "type": "processes_list",
+  "processes": [
+    { "pid": 1234, "name": "example.exe", "title": "Example", "memoryMb": 512.0, "cpuPercent": 3.5, "hasWindow": true }
+  ],
+  "totalCount": 1,
+  "timestamp": 1700000000000
+}
+```
+
+#### Результат завершения процесса
+```json
+{
+  "type": "kill_process_result",
+  "pid": 1234,
+  "success": true,
+  "message": "Процесс завершён"
+}
+```
+
 ### Клиент → Сервер
 
 #### Выполнение команды
@@ -242,6 +265,21 @@ android/app/build/outputs/apk/debug/app-debug.apk
 
 > **Доступные действия:** `lock` | `restart` | `shutdown` | `cancel_shutdown`
 
+#### Запрос списка процессов
+```json
+{
+  "type": "get_processes"
+}
+```
+
+#### Завершить процесс
+```json
+{
+  "type": "kill_process",
+  "pid": 1234
+}
+```
+
 ---
 
 ## 📁 Структура проекта
@@ -253,28 +291,36 @@ DashKotlin/
 ├── icon.ico                           # Иконка приложения (Windows/Android)
 ├── make_release.bat                   # Сборка файлов релиза (MSI + APK)
 ├── make_release.ps1                   # Логика сборки релиза
+├── licenses/
+│   └── JetBrainsMono-OFL.txt          # Лицензия шрифта JetBrains Mono (OFL 1.1)
 │
 ├── android/                           # Android-приложение
+│   ├── gradlew / gradlew.bat          # Gradle wrapper
 │   ├── app/
 │   │   ├── build.gradle.kts           # Зависимости и настройки сборки
 │   │   └── src/main/
 │   │       ├── AndroidManifest.xml    # Манифест (INTERNET, ACCESS_NETWORK_STATE)
+│   │       ├── res/font/              # JetBrains Mono (Regular/Medium/Bold)
 │   │       └── java/com/dashkotlin/
 │   │           ├── MainActivity.kt    # Входная точка (Compose)
 │   │           ├── data/
 │   │           │   ├── PcProfile.kt       # Модель профиля ПК
 │   │           │   ├── PcRepository.kt    # DataStore Preferences
+│   │           │   ├── TabConfig.kt       # Конфигурация вкладок
 │   │           │   ├── TelemetryData.kt   # Модели пакетов JSON
 │   │           │   └── WebSocketClient.kt # OkHttp WS клиент
 │   │           ├── ui/
 │   │           │   ├── components/
 │   │           │   │   └── MetricCard.kt  # Карточки + Sparkline
 │   │           │   ├── screens/
-│   │           │   │   └── DashboardScreen.kt # Основной экран
+│   │           │   │   ├── DashboardScreen.kt  # Основной экран, терминал, питание
+│   │           │   │   ├── DeskModeScreen.kt   # Настольный режим (HUD)
+│   │           │   │   ├── ProcessesTab.kt     # Диспетчер задач
+│   │           │   │   └── TabEditorDialog.kt  # Редактор вкладок
 │   │           │   └── theme/
 │   │           │       ├── Color.kt       # Цветовая палитра
 │   │           │       ├── Theme.kt       # Material 3 тема
-│   │           │       └── Type.kt        # Типографика
+│   │           │       └── Type.kt        # Типографика + MonoFontFamily
 │   │           └── viewmodel/
 │   │               └── TelemetryViewModel.kt # Состояние + WoL
 │   ├── build.gradle.kts
@@ -290,11 +336,12 @@ DashKotlin/
     ├── installer/
     │   └── DashKotlinServer.wxs      # Исходник MSI (WiX)
     ├── DashKotlinServer.spec          # Конфиг PyInstaller
-    ├── lib/                           # LibreHardwareMonitorLib.dll, HidSharp.dll
-    └── dist/
-        ├── DashKotlinServer.exe       # Готовый автономный EXE
-        └── DashKotlinServer-2.0.0-x64.msi  # Готовый установщик
+    └── lib/                           # LibreHardwareMonitorLib.dll, HidSharp.dll
 ```
+
+> Каталоги `server/dist/`, `server/build/`, `android/app/build/` и `release/`
+> содержат сгенерированные артефакты сборки и не хранятся в репозитории
+> (см. `.gitignore`); готовые файлы публикуются в разделе **Releases**.
 
 ---
 
@@ -303,7 +350,7 @@ DashKotlin/
 | Компонент | Технологии |
 |---|---|
 | **Сервер** | Python 3.12, CustomTkinter, websockets, pythonnet, LibreHardwareMonitorLib |
-| **Android** | Kotlin 2.0, Jetpack Compose, Material 3, OkHttp, Gson, DataStore, Coroutines/Flow |
+| **Android** | Kotlin 2.0, Jetpack Compose, Material 3, OkHttp, Gson, DataStore, Coroutines/Flow, JetBrains Mono (цифры и терминал, OFL) |
 | **Протокол** | WebSocket (JSON), UDP (Wake-on-LAN) |
 | **Сборка** | PyInstaller, Gradle 8.7, AGP 8.5 |
 
@@ -322,6 +369,7 @@ DashKotlin/
 - **Целевой Android:** 14 (API 34)
 - **IDE:** Android Studio (рекомендуется)
 - **Сеть:** Локальная сеть с сервером
+- **Для сборки из исходников:** JDK 17+, Android SDK platform 34 (путь к SDK задаётся в `android/local.properties` — файл не хранится в репозитории)
 
 ---
 
@@ -353,27 +401,30 @@ pyinstaller --noconsole --onefile --uac-admin `
 
 ### Android
 
+Требуются JDK 17+ и Android SDK (platform 34). Gradle использовать через
+wrapper из каталога `android/` — отдельная установка Gradle не нужна:
+
 ```powershell
+cd android
+
 # Сборка Debug APK
-& "$env:USERPROFILE\.gradle\wrapper\dists\gradle-8.7-bin\bhs2wmbdwecv87pi65oeuq5iu\gradle-8.7\bin\gradle.bat" -p android assembleDebug
+.\gradlew.bat assembleDebug
 
 # Сборка Release APK
-& "$env:USERPROFILE\.gradle\wrapper\dists\gradle-8.7-bin\bhs2wmbdwecv87pi65oeuq5iu\gradle-8.7\bin\gradle.bat" -p android assembleRelease
+.\gradlew.bat assembleRelease
 
 # Только компиляция Kotlin
-& "$env:USERPROFILE\.gradle\wrapper\dists\gradle-8.7-bin\bhs2wmbdwecv87pi65oeuq5iu\gradle-8.7\bin\gradle.bat" -p android compileDebugKotlin
+.\gradlew.bat compileDebugKotlin
 ```
 
 ---
 
 ## 🧪 Тестовая конфигурация
 
-Проект тестировался и отлаживался на следующей конфигурации:
-- **CPU:** AMD Ryzen 7 5800X
-- **GPU:** Zotac GeForce RTX 3080 (10 GB)
-- **ОЗУ:** 32 GB
-- **ОС сервера:** Windows 10 (64-bit)
-- **Клиент:** Android-смартфон в локальной сети Wi-Fi
+Проект разрабатывался и тестировался на Windows 10/11 (64-bit) с правами
+Администратора и Android-смартфоне в той же локальной сети Wi-Fi.
+Значения сенсоров зависят от конкретного железа: температуру CPU
+(LibreHardwareMonitor) поддерживают не все платформы.
 
 ---
 
@@ -381,8 +432,15 @@ pyinstaller --noconsole --onefile --uac-admin `
 
 1. **Температура CPU** — требует прав Администратора (MSR-регистры процессора)
 2. **Wake-on-LAN** — должен быть включён в BIOS и в настройках сетевого адаптера
-3. **Брандмауэр** — порт `5069/TCP` должен быть открыт для входящих соединений
-4. **Firewall** — правило для порта `5069/TCP` добавляется автоматически MSI-установщиком
+3. **Брандмауэр** — порт `5069/TCP` должен быть открыт для входящих соединений (MSI-установщик добавляет правило автоматически)
+
+## 🔒 Безопасность
+
+> ⚠️ Сервер **не имеет аутентификации**: любой, кто может подключиться к
+> порту `5069`, может выполнять команды на ПК (терминал), завершать процессы
+> и управлять питанием. Используйте сервер **только в доверенной локальной
+> сети**, не пробрасывайте порт в интернет и не открывайте его на
+> публичных интерфейсах.
 
 ---
 

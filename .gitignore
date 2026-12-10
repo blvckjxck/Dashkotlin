@@ -1,16 +1,17 @@
 # Gradle / Android
-android/.gradle/
-android/.kotlin/
-android/build/
-android/app/build/
-android/local.properties
+.gradle/
+.kotlin/
+build/
+local.properties
 *.apk
 *.aab
 *.ap_
 *.dex
 .idea/
 *.iml
+out/
 .cxx/
+.externalNativeBuild/
 captures/
 .navigation/
 output.json
@@ -30,19 +31,26 @@ server/build/
 server/dist/
 server/tools/
 server/start_server.bat
+*.exe
+*.msi
 release/
 
 # Keystores & secrets
 *.jks
 *.keystore
+keystore.properties
 .env
 .env.*
+!.env.example
 
 # IDE / OS / Backups
 .vscode/
 .DS_Store
 Thumbs.db
+thumbs.db
 desktop.ini
 *.bak
+*~
+*.orig
 *.tmp
 *.log

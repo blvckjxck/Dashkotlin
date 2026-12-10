@@ -30,7 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontFamily
+import com.dashkotlin.ui.theme.MonoFontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -518,7 +518,7 @@ private fun ClassicDeskHud(
                 Text(
                     text = avgCpuLoad?.let { "Нагрузка: %.0f%%".format(it) } ?: "Нагрузка: —",
                     style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = MonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     color = loadColor(avgCpuLoad)
                 )
@@ -569,7 +569,7 @@ private fun ClassicDeskHud(
                     text = telemetry.gpu.usagePercent?.let { "%.0f%%".format(it) } ?: "—%",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = MonoFontFamily,
                     color = loadColor(telemetry.gpu.usagePercent)
                 )
             }
@@ -614,7 +614,7 @@ private fun ClassicDeskHud(
                     Text(
                         text = "%.1f / %.1f GB".format(usedMb / 1024f, totalMb / 1024f),
                         style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         color = loadColor(pct)
                     )
@@ -677,7 +677,7 @@ private fun ClassicDeskHud(
                         text = "%.0f%%".format(pct),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = MonoFontFamily,
                         color = loadColor(pct)
                     )
                 }
@@ -686,7 +686,7 @@ private fun ClassicDeskHud(
                 Text(
                     text = "%.1f / %.1f GB".format(used, total),
                     style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = MonoFontFamily,
                     color = Color.White.copy(alpha = 0.75f)
                 )
                 Spacer(Modifier.height(6.dp))
@@ -744,7 +744,7 @@ private fun ClassicDeskHud(
                         Text(
                             text = telemetry.game.frametimeMs?.let { "%.1f ms".format(it) } ?: "",
                             style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             color = Color.White.copy(alpha = 0.7f)
                         )
                     }
@@ -759,7 +759,7 @@ private fun ClassicDeskHud(
                                 text = telemetry.game.fps?.let { "%.0f".format(it) } ?: "—",
                                 fontSize = 44.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = MonoFontFamily,
                                 color = fpsColor
                             )
                             Spacer(Modifier.width(6.dp))
@@ -779,13 +779,13 @@ private fun ClassicDeskHud(
                         Text(
                             text = "1% Low: ${telemetry.game.fps1PercentLow?.toInt() ?: "—"}",
                             style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             color = Color(0xFFFFB74D)
                         )
                         Text(
                             text = "0.1% Low: ${telemetry.game.fps01PercentLow?.toInt() ?: "—"}",
                             style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             color = Color(0xFFEF5350)
                         )
                     }
@@ -862,7 +862,7 @@ private fun GamingDeskHud(
                         Text(
                             text = telemetry.game.frametimeMs?.let { "%.1f ms".format(it) } ?: "— ms",
                             style = MaterialTheme.typography.titleMedium,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF29B6F6),
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -882,7 +882,7 @@ private fun GamingDeskHud(
                             text = telemetry.game.fps?.let { "%.0f".format(it) } ?: "—",
                             fontSize = 68.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             color = fpsColor,
                             lineHeight = 68.sp
                         )
@@ -900,14 +900,14 @@ private fun GamingDeskHud(
                         Text(
                             text = "1% Low: ${telemetry.game.fps1PercentLow?.toInt() ?: "—"}",
                             style = MaterialTheme.typography.bodyMedium,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFFFB74D)
                         )
                         Text(
                             text = "0.1% Low: ${telemetry.game.fps01PercentLow?.toInt() ?: "—"}",
                             style = MaterialTheme.typography.bodyMedium,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFEF5350)
                         )
@@ -1013,7 +1013,7 @@ private fun GamingDeskHud(
                             pct
                         ),
                         style = MaterialTheme.typography.titleSmall,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         color = loadColor(pct)
                     )
@@ -1063,7 +1063,7 @@ private fun MinimalClockDeskHud(
                 text = timeStr,
                 fontSize = 86.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = MonoFontFamily,
                 color = Color.White,
                 letterSpacing = 2.sp
             )
@@ -1078,7 +1078,7 @@ private fun MinimalClockDeskHud(
                 text = "${profile.name} • ${profile.shortIp}",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.4f),
-                fontFamily = FontFamily.Monospace
+                fontFamily = MonoFontFamily
             )
         }
 
@@ -1173,7 +1173,7 @@ private fun SystemAndProcessesDeskHud(
                     Text(
                         text = currentTime.format(DateTimeFormatter.ofPattern(timePattern)),
                         style = MaterialTheme.typography.headlineMedium,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
@@ -1181,7 +1181,7 @@ private fun SystemAndProcessesDeskHud(
                         Text(
                             text = "${telemetry.game.fps?.toInt() ?: "--"} FPS",
                             style = MaterialTheme.typography.titleLarge,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF4CAF50)
                         )
@@ -1212,7 +1212,7 @@ private fun SystemAndProcessesDeskHud(
                         Text(
                             text = telemetry.cpu.temperature?.let { "%.1f°C".format(it) } ?: "—",
                             style = MaterialTheme.typography.headlineMedium,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             color = tempColor(telemetry.cpu.temperature)
                         )
@@ -1220,7 +1220,7 @@ private fun SystemAndProcessesDeskHud(
                     Text(
                         text = telemetry.cpu.frequency?.let { "%.2f GHz".format(it / 1000f) } ?: "—",
                         style = MaterialTheme.typography.titleMedium,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = MonoFontFamily,
                         color = Color.White.copy(alpha = 0.8f)
                     )
                 }
@@ -1243,7 +1243,7 @@ private fun SystemAndProcessesDeskHud(
                         Text(
                             text = telemetry.gpu.temperature?.let { "%.1f°C".format(it) } ?: "—",
                             style = MaterialTheme.typography.headlineMedium,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             color = tempColor(telemetry.gpu.temperature)
                         )
@@ -1252,14 +1252,14 @@ private fun SystemAndProcessesDeskHud(
                         Text(
                             text = telemetry.gpu.usagePercent?.let { "%.0f%%".format(it) } ?: "—",
                             style = MaterialTheme.typography.titleMedium,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             color = loadColor(telemetry.gpu.usagePercent)
                         )
                         Text(
                             text = telemetry.gpu.vramUsedMb?.let { "VRAM %.1fG".format(it / 1024f) } ?: "",
                             style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             color = Color.White.copy(alpha = 0.55f)
                         )
                     }
@@ -1284,7 +1284,7 @@ private fun SystemAndProcessesDeskHud(
                         Text(
                             text = "%.0f%%".format(pct),
                             style = MaterialTheme.typography.headlineMedium,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             color = loadColor(pct)
                         )
@@ -1292,7 +1292,7 @@ private fun SystemAndProcessesDeskHud(
                     Text(
                         text = "%.1f / %.1f GB".format(telemetry.ram.usedGb ?: 0f, telemetry.ram.totalGb ?: 0f),
                         style = MaterialTheme.typography.titleMedium,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = MonoFontFamily,
                         color = Color.White.copy(alpha = 0.8f)
                     )
                 }
@@ -1322,7 +1322,7 @@ private fun SystemAndProcessesDeskHud(
                     text = "RAM / CPU",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.5f),
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = MonoFontFamily
                 )
             }
 
@@ -1373,14 +1373,14 @@ private fun SystemAndProcessesDeskHud(
                                 Text(
                                     text = formatProcessMemory(proc.memoryMb),
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = MonoFontFamily,
                                     color = Color.White.copy(alpha = 0.85f)
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "%.1f%%".format(proc.cpuPercent),
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = MonoFontFamily,
                                     color = if (proc.cpuPercent >= 5f) loadColor(proc.cpuPercent) else Color.White.copy(alpha = 0.5f),
                                     modifier = Modifier.width(42.dp)
                                 )
@@ -1474,13 +1474,13 @@ private fun RadialGauge(
                 text = centerText,
                 fontSize = 30.sp,
                 fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = MonoFontFamily,
                 color = accentColor
             )
             Text(
                 text = subText,
                 style = MaterialTheme.typography.labelSmall,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = MonoFontFamily,
                 color = Color.White.copy(alpha = 0.65f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1584,7 +1584,7 @@ private fun DeskClockBlock(
             text = timeStr,
             fontSize = if (large) 56.sp else 36.sp,
             fontWeight = FontWeight.ExtraBold,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = MonoFontFamily,
             color = Color.White
         )
         Text(
@@ -1626,7 +1626,7 @@ private fun CompactDeskSensorTile(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = MonoFontFamily,
                     color = Color.White.copy(alpha = 0.6f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1636,7 +1636,7 @@ private fun CompactDeskSensorTile(
                 text = primaryValue,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = MonoFontFamily,
                 color = primaryColor
             )
         }
@@ -1683,14 +1683,14 @@ private fun MetricPill(
                 text = value,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = MonoFontFamily,
                 color = valueColor,
                 maxLines = 1
             )
             Text(
                 text = subValue,
                 style = MaterialTheme.typography.labelSmall,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = MonoFontFamily,
                 color = Color.White.copy(alpha = 0.6f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

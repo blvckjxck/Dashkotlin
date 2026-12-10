@@ -25,7 +25,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontFamily
+import com.dashkotlin.ui.theme.MonoFontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,7 +98,7 @@ fun MetricRow(
             style = MaterialTheme.typography.bodyMedium,
             color = color,
             fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace
+            fontFamily = MonoFontFamily
         )
     }
 }
@@ -133,7 +133,7 @@ fun ProgressRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = color,
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
+                fontFamily = MonoFontFamily
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -202,7 +202,7 @@ fun InteractiveSparkline(
                         style = MaterialTheme.typography.labelSmall,
                         color = lineColor,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = MonoFontFamily,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
@@ -219,7 +219,7 @@ fun InteractiveSparkline(
                 style = MaterialTheme.typography.labelSmall,
                 color = lineColor,
                 fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace
+                fontFamily = MonoFontFamily
             )
         }
 
@@ -420,7 +420,7 @@ fun CpuCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = tempColor(telemetry.cpu.temperature),
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = MonoFontFamily
                     )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
@@ -452,7 +452,7 @@ fun CpuCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.tertiary,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = MonoFontFamily
                     )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
@@ -561,7 +561,7 @@ fun CpuCard(
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = loadColor(core.load),
-                                            fontFamily = FontFamily.Monospace,
+                                            fontFamily = MonoFontFamily,
                                             modifier = Modifier.width(36.dp)
                                         )
                                     }
@@ -570,7 +570,7 @@ fun CpuCard(
                                     Text(
                                         text = core.frequency?.let { "${it.toInt()} MHz" } ?: "—",
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = MonoFontFamily,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                         modifier = Modifier.width(65.dp)
                                     )
@@ -655,7 +655,7 @@ fun GpuCard(
                                     text = "Hotspot: ${it.toInt()}°C",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = tempColor(it),
-                                    fontFamily = FontFamily.Monospace
+                                    fontFamily = MonoFontFamily
                                 )
                             }
                             telemetry.gpu.vramTemperature?.let {
@@ -663,7 +663,7 @@ fun GpuCard(
                                     text = "VRAM: ${it.toInt()}°C",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = tempColor(it),
-                                    fontFamily = FontFamily.Monospace
+                                    fontFamily = MonoFontFamily
                                 )
                             }
                         }
@@ -674,7 +674,7 @@ fun GpuCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = tempColor(telemetry.gpu.temperature),
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = MonoFontFamily
                     )
                 }
 
@@ -707,7 +707,7 @@ fun GpuCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = loadColor(telemetry.gpu.usagePercent),
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = MonoFontFamily
                     )
                 }
 
@@ -753,7 +753,7 @@ fun GpuCard(
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                             color = loadColor(pct),
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = MonoFontFamily
                         )
                     }
 
@@ -841,7 +841,7 @@ fun RamCard(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = loadColor(pct),
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = MonoFontFamily
                 )
             }
 
@@ -985,7 +985,7 @@ fun GameFpsCard(
                                 style = MaterialTheme.typography.headlineLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = fpsColor,
-                                fontFamily = FontFamily.Monospace
+                                fontFamily = MonoFontFamily
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
@@ -1017,7 +1017,7 @@ fun GameFpsCard(
                                 text = game.frametimeMs?.let { "%.1f ms".format(it) } ?: "—",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = MonoFontFamily,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -1104,7 +1104,7 @@ fun GameFpsCard(
                                         text = game.fps1PercentLow?.let { "%.0f FPS".format(it) } ?: "—",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = MonoFontFamily,
                                         color = Color(0xFFFFB74D)
                                     )
                                 }
@@ -1126,7 +1126,7 @@ fun GameFpsCard(
                                         text = game.fps01PercentLow?.let { "%.0f FPS".format(it) } ?: "—",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = MonoFontFamily,
                                         color = Color(0xFFEF5350)
                                     )
                                 }
