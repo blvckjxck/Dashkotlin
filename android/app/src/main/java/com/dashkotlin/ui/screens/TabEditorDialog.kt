@@ -20,8 +20,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dashkotlin.data.AppTabId
+import com.dashkotlin.data.LocalAppStrings
 import com.dashkotlin.data.TabConfig
 import com.dashkotlin.data.TabIconOption
+import com.dashkotlin.data.displayTitle
+import com.dashkotlin.data.isDefaultTitle
+import com.dashkotlin.data.labelFor
+import com.dashkotlin.data.titleFor
 
 @Composable
 fun TabEditorDialog(
@@ -30,6 +35,7 @@ fun TabEditorDialog(
     onSave: (List<TabConfig>) -> Unit,
     onReset: () -> Unit
 ) {
+    val s = LocalAppStrings.current
     var draftTabs by remember(initialTabs) {
         mutableStateOf(TabConfig.normalize(initialTabs))
     }
@@ -48,7 +54,7 @@ fun TabEditorDialog(
         },
         title = {
             Text(
-                text = "Редактирование вкладок",
+                text = s.editTabsTitle,
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleLarge
             )
@@ -61,7 +67,7 @@ fun TabEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Меняйте порядок, названия, иконки и видимость вкладок нижней панели.",
+                    text = s.editTabsHint,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                 )
@@ -111,7 +117,7 @@ fun TabEditorDialog(
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = tab.title,
+                                        text = tab.displayTitle(s.language),
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (tab.visible) MaterialTheme.colorScheme.onSurface
@@ -119,9 +125,9 @@ fun TabEditorDialog(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (tab.title != tab.id.defaultTitle) {
+                                    if (!tab.isDefaultTitle()) {
                                         Text(
-                                            text = "По умолчанию: ${tab.id.defaultTitle}",
+                                            text = s.fmt(s.defaultTabTitle, tab.id.titleFor(s.language)),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
                                         )
@@ -143,7 +149,7 @@ fun TabEditorDialog(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowUp,
-                                        contentDescription = "Выше",
+                                        contentDescription = s.moveUp,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -162,7 +168,7 @@ fun TabEditorDialog(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowDown,
-                                        contentDescription = "Ниже",
+                                        contentDescription = s.moveDown,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -176,7 +182,7 @@ fun TabEditorDialog(
                                 ) {
                                     Icon(
                                         imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.Edit,
-                                        contentDescription = "Изменить вкладку",
+                                        contentDescription = s.editTabDesc,
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -211,14 +217,14 @@ fun TabEditorDialog(
                                                 if (it.id == tab.id) it.copy(title = newTitle.take(18)) else it
                                             }
                                         },
-                                        label = { Text("Название вкладки") },
-                                        placeholder = { Text(tab.id.defaultTitle) },
+                                        label = { Text(s.tabNameLabel) },
+                                        placeholder = { Text(tab.id.titleFor(s.language)) },
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
 
                                     Text(
-                                        text = "Иконка",
+                                        text = s.iconLabel,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                                     )
@@ -251,7 +257,7 @@ fun TabEditorDialog(
                                                 Box(contentAlignment = Alignment.Center) {
                                                     Icon(
                                                         imageVector = iconOpt.toImageVector(),
-                                                        contentDescription = iconOpt.label,
+                                                        contentDescription = iconOpt.labelFor(s.language),
                                                         tint = if (chosen) MaterialTheme.colorScheme.primary
                                                         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                                                         modifier = Modifier.size(18.dp)
@@ -268,7 +274,7 @@ fun TabEditorDialog(
 
                 if (visibleCount <= 1) {
                     Text(
-                        text = "Должна оставаться минимум 1 активная вкладка.",
+                        text = s.minOneTabHint,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
                     )
@@ -281,7 +287,7 @@ fun TabEditorDialog(
                     onSave(TabConfig.normalize(draftTabs))
                 }
             ) {
-                Text("Сохранить")
+                Text(s.save)
             }
         },
         dismissButton = {
@@ -293,10 +299,10 @@ fun TabEditorDialog(
                         onReset()
                     }
                 ) {
-                    Text("Сбросить")
+                    Text(s.reset)
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("Отмена")
+                    Text(s.cancel)
                 }
             }
         }

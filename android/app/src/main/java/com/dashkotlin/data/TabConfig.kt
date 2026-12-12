@@ -112,6 +112,71 @@ enum class DeskLayoutStyle(val title: String, val subtitle: String) {
     SYSTEM_AND_PROCESSES("Монитор + Задачи", "Датчики слева и активные процессы справа")
 }
 
+// ─── Localized labels ─────────────────────────────────────────────────
+// defaultTitle/label/title/subtitle выше хранят русские строки как значения
+// по умолчанию для уже сохранённых настроек; в UI используем эти хелперы,
+// чтобы при английском языке не показывались русские подписи.
+
+fun AppTabId.titleFor(language: AppLanguage): String = when (language) {
+    AppLanguage.RU -> defaultTitle
+    AppLanguage.EN -> when (this) {
+        AppTabId.TELEMETRY -> "Sensors"
+        AppTabId.PROCESSES -> "Processes"
+        AppTabId.TERMINAL -> "Terminal"
+        AppTabId.POWER -> "Power"
+    }
+}
+
+fun TabIconOption.labelFor(language: AppLanguage): String = when (language) {
+    AppLanguage.RU -> label
+    AppLanguage.EN -> when (this) {
+        TabIconOption.SPEED -> "Speedometer"
+        TabIconOption.MEMORY -> "Chip"
+        TabIconOption.MONITOR -> "Monitor"
+        TabIconOption.LIST_ALT -> "Manager"
+        TabIconOption.APPS -> "Tasks"
+        TabIconOption.TERMINAL -> "Terminal"
+        TabIconOption.CODE -> "Console"
+        TabIconOption.POWER -> "Power"
+        TabIconOption.BOLT -> "Energy"
+        TabIconOption.TUNE -> "Settings"
+    }
+}
+
+fun DeskLayoutStyle.titleFor(language: AppLanguage): String = when (language) {
+    AppLanguage.RU -> title
+    AppLanguage.EN -> when (this) {
+        DeskLayoutStyle.CLASSIC_HUD -> "Classic HUD"
+        DeskLayoutStyle.GAMING_HUD -> "Gaming HUD"
+        DeskLayoutStyle.MINIMAL_CLOCK -> "Clock & sensors"
+        DeskLayoutStyle.SYSTEM_AND_PROCESSES -> "Monitor + tasks"
+    }
+}
+
+fun DeskLayoutStyle.subtitleFor(language: AppLanguage): String = when (language) {
+    AppLanguage.RU -> subtitle
+    AppLanguage.EN -> when (this) {
+        DeskLayoutStyle.CLASSIC_HUD -> "CPU, GPU, RAM and clock/game in 3 columns"
+        DeskLayoutStyle.GAMING_HUD -> "Big FPS counter, frametime and compact sensors"
+        DeskLayoutStyle.MINIMAL_CLOCK -> "Large desk clock with a row of key metrics"
+        DeskLayoutStyle.SYSTEM_AND_PROCESSES -> "Sensors on the left, active processes on the right"
+    }
+}
+
+/**
+ * Заголовок вкладки для отображения: если пользователь не менял название
+ * (оно равно дефолтному на любом языке), показываем дефолт текущего языка.
+ */
+fun TabConfig.displayTitle(language: AppLanguage): String =
+    if (title == id.defaultTitle || title == id.titleFor(AppLanguage.EN)) {
+        id.titleFor(language)
+    } else {
+        title
+    }
+
+fun TabConfig.isDefaultTitle(): Boolean =
+    title == id.defaultTitle || title == id.titleFor(AppLanguage.EN)
+
 /**
  * Настройки настольного режима.
  */

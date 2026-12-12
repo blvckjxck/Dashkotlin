@@ -1,164 +1,151 @@
 # DashKotlin
 
-<p align="center">
-  <strong>Мониторинг ПК в реальном времени с Android-устройства</strong>
-</p>
+**English** | [Русский](README.ru.md)
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Android-Kotlin-3DDC84?style=for-the-badge&logo=android" alt="Android Kotlin"/>
-  <img src="https://img.shields.io/badge/Python-3.12+-3776AB?style=for-the-badge&logo=python" alt="Python 3.12"/>
-  <img src="https://img.shields.io/badge/Windows-Server-0078D6?style=for-the-badge&logo=windows" alt="Windows Server"/>
-  <img src="https://img.shields.io/badge/Protocol-WebSocket-00B2FF?style=for-the-badge" alt="WebSocket Protocol"/>
-</p>
+DashKotlin lets you keep an eye on your Windows PC from an Android phone. The server
+part runs on the PC, reads the hardware sensors and sends them to the phone once a
+second. From the phone you can also run commands in a terminal, end processes,
+lock or shut down the PC, and wake it up over the network.
 
-DashKotlin — это система мониторинга и удалённого управления ПК, состоящая из **сервера для Windows** и **Android-приложения**. Приложение подключается к серверу через WebSocket и отображает телеметрию системы в реальном времени: температуру CPU/GPU, частоту, загрузку, VRAM, FPS из Steam, а также позволяет выполнять удалённые команды и управлять питанием.
+There are two parts: a Windows server (Python, `server/`) and an Android app
+(Kotlin, `android/`). They talk over WebSocket on port 5069.
 
----
+## What you get
 
-## Содержание
+- CPU, GPU and RAM temperatures/load right on the dashboard, with a per-core
+  breakdown for the CPU and a 60-second chart for each sensor.
+- Game FPS, frametime and 1% / 0.1% lows, taken from RTSS or MSI Afterburner
+  when a game is running.
+- Several PCs in one app, switchable with a tap. If you have more than one, a
+  dashboard shows all of them at a glance.
+- A desk mode for when the phone lies on the table next to the PC: four
+  landscape layouts, one of them a big FPS counter, another a clock with the
+  key numbers underneath (there's also one with a process list).
+- A terminal (CMD or PowerShell), a task manager, and power controls
+  (lock, restart, shut down, cancel a pending shutdown).
+- Wake-on-LAN: send a magic packet to wake a sleeping PC.
+- Tabs at the bottom can be renamed, reordered, hidden, and given different icons.
 
-- [Возможности](#-возможности)
-- [Архитектура](#-архитектура)
-- [Быстрый старт](#-быстрый-старт)
-  - [1. Установка сервера (Windows)](#1-установка-сервера-windows)
-  - [2. Установка Android-приложения](#2-установка-android-приложения)
-- [Использование](#-использование)
-- [Протокол WebSocket](#-протокол-websocket)
-- [Структура проекта](#-структура-проекта)
-- [Технологии](#-технологии)
-- [Требования](#-требования)
-- [Сборка из исходников](#-сборка-из-исходников)
-- [Тестовая конфигурация](#-тестовая-конфигурация)
-- [Известные ограничения](#-известные-ограничения)
-- [Безопасность](#-безопасность)
-- [Лицензия](#-лицензия)
+## Installation
 
----
+Download both files from the Releases page.
 
-## 🚀 Возможности
+1. Run `DashKotlinServer-<version>-x64.msi` on the PC. You will need
+   administrator rights; the installer copies the server to
+   `C:\Program Files\DashKotlin Server`, creates shortcuts, and opens port
+   5069 in the Windows Firewall. Python is not required.
+2. Install the APK on the phone. Android may ask you to allow installation
+   from an unknown source — that's expected for an app installed this way.
 
-### Сервер (Windows)
+The installer is not code-signed, so Windows may show an "Unknown publisher"
+warning. Click through it.
 
-| Возможность | Описание |
-|---|---|
-| **Телеметрия CPU** | Температура (Tctl/Tdie), частота, загрузка каждого ядра |
-| **Телеметрия GPU** | Температура ядра, горячей точки, VRAM; загрузка; VRAM (используется/всего) |
-| **Телеметрия RAM** | Использованная и общая память в ГБ, процент использования |
-| **Steam FPS** | FPS, frametime, FPS 1% и 0.1% low для активных игр |
-| **Удалённый терминал** | Выполнение CMD / PowerShell команд с телефона |
-| **Диспетчер задач** | Получение списка активных процессов (CPU%, RAM, окна) и завершение задач |
-| **Управление питанием** | Блокировка экрана, перезагрузка, выключение, отмена таймера выключения |
-| **Wake-on-LAN** | Пробуждение ПК по сети |
-| **Авто-запуск** | Ярлык на Рабочем столе, запуск от имени Администратора |
+To uninstall the server later, use Settings → Apps → DashKotlin Server.
 
-### Android-приложение
+To update, just run the newer MSI over the installed one — the old version is
+removed automatically, including a rebuild with the same version number. If the
+server is running at that moment, the installer closes it first so the
+executable can be replaced.
 
-| Возможность | Описание |
-|---|---|
-| **Мульти-ПК** | Подключение к нескольким ПК с переключением в один тап |
-| **Дашборд в реальном времени** | Карточки CPU/GPU/RAM с обновлением каждую секунду |
-| **Настольный режим (Desk Mode)** | Горизонтальный полноэкранный HUD с 4 макетами (классический, игровой, часы, монитор + процессы) |
-| **Редактирование вкладок** | Изменение порядка, видимости, названий и иконок вкладок нижней панели |
-| **Диспетчер задач** | Поиск, фильтрация, сортировка процессов и завершение задач с подтверждением |
-| **Графики (Sparkline)** | 60-секундные графики температуры, частоты и загрузки |
-| **Тёмная тема** | Material 3 с кастомной цветовой палитрой |
-| **Удалённый терминал** | Интерфейс для выполнения команд на ПК |
-| **Управление питанием** | Кнопки блокировки, перезагрузки, выключения |
-| **Wake-on-LAN** | Отправка WoL-пакета для пробуждения ПК |
+## Connecting the phone
 
----
+1. Start DashKotlin Server on the PC (shortcut on the desktop or in the Start menu).
+2. Make sure the phone and the PC are on the same local network.
+3. In the app, add the PC: its IP address (shown in the server window), and
+   optionally the MAC address. The port can be left out — 5069 is filled in
+   automatically. The MAC is also detected on its own after the first
+   connection, it is only needed for Wake-on-LAN before that.
+4. Select the PC and tap Connect. Telemetry starts arriving right away.
 
-## 🏗️ Архитектура
+You can paste the address in any common form — `192.168.1.50`,
+`http://192.168.1.50:5069/` and so on — the app cleans it up itself.
 
+If the connection fails, the app shows the reason. Most often the server is
+not running, or the two devices are not on the same network.
+
+## Language
+
+On first launch both the app and the server use the system language: Russian
+systems get the Russian interface, everything else gets English. After that,
+the choice is yours and it is remembered:
+
+- In the app: the language icon in the top bar (before the first PC is added),
+  or Menu → Interface language. The same switcher is also in the desk mode
+  settings.
+- In the server window: the Русский/English toggle next to the Start button.
+  The window rebuilds in the new language right away, nothing needs restarting.
+
+The phone can also ask the server to reply in its own language: requests may
+carry an optional `"lang": "ru"` / `"lang": "en"` field, and the power and
+process messages come back in that language. Clients that don't send it get
+replies in the server's language. Telemetry is not affected by this.
+
+## Things to know
+
+- The CPU temperature needs administrator rights (the sensors are read from
+  MSR registers). The server shortcut already requests them.
+- Wake-on-LAN has to be enabled in the PC's BIOS and in the network adapter
+  settings ("Allow this device to wake the computer").
+- **There is no password.** Anyone who can reach port 5069 on the local network
+  can run commands on the PC, end processes and control its power. Keep the
+  server on a trusted home network, and never forward this port to the internet.
+
+## Building from source
+
+Server (runs on Windows, needs Python 3.12+):
+
+```powershell
+cd server
+pip install -r requirements.txt
+python server.py
 ```
-┌──────────────────────┐         WebSocket          ┌──────────────────────┐
-│   Windows Server     │ ◄──────────────────────►   │  Android App        │
-│   (Python 3.12)      │   Порт 5069 (TCP)         │  (Kotlin, Compose)  │
-│                      │                             │                      │
-│  LibreHardwareMonitor│                             │  DataStore          │
-│  + Win32 API         │                             │  + OkHttp WS Client │
-│  + pythonnet         │                             │                      │
-│                      │                             │  StateFlow + MVVM   │
-│  • CPU/GPU/RAM       │                             │  • Dashboard        │
-│  • Steam FPS         │                             │  • Sparklines       │
-│  • Terminal (CMD/PS) │                             │  • Remote exec      │
-│  • Power management  │                             │  • Wake-on-LAN      │
-└──────────────────────┘                             └──────────────────────┘
-```
 
----
-
-## 🏃 Быстрый старт
-
-### 1. Установка сервера (Windows)
-
-Скачайте из раздела **Releases** файл **`DashKotlinServer-<версия>-x64.msi`** и запустите его двойным щелчком.
-
-Установщик автоматически:
-1. Скопирует сервер в `C:\Program Files\DashKotlin Server`
-2. Создаст ярлыки в меню «Пуск» и на Рабочем столе
-3. Откроет порт `5069/TCP` в **Брандмауэре Windows**
-4. При обновлении корректно удалит предыдущую версию
-
-**Python и зависимости не нужны** — только права Администратора (UAC).
-
-После установки запустите **DashKotlin Server** с ярлыка на Рабочем столе или из меню «Пуск».
-
-Удаление: «Параметры → Приложения → DashKotlin Server».
-
-> Установщик не подписан сертификатом, поэтому Windows может показать предупреждение «Неизвестный издатель» — это нормально, нажмите «Да».
-
-> Для разработчиков: запуск из исходников описан в разделе [Сборка из исходников](#-сборка-из-исходников).
-
-### 2. Установка Android-приложения
-
-Скачайте из раздела **Releases** файл `DashKotlin-<версия>.apk` и установите его на телефон (Android может попросить разрешить установку из неизвестного источника).
-
-Если хотите собрать приложение самостоятельно (нужны JDK 17 и Android SDK):
+Android app (needs JDK 17 and the Android SDK; the SDK path goes into
+`android/local.properties`):
 
 ```powershell
 cd android
 .\gradlew.bat assembleDebug
 ```
 
-Собранный APK будет доступен по пути:
+The APK ends up in `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+For a release build there is a single script that produces the MSI installer
+and the APK and puts both into `release\`:
+
+```powershell
+.\make_release.bat -Version 2.2.0
 ```
-android/app/build/outputs/apk/debug/app-debug.apk
+
+## How it works
+
+```
+Phone (Android app)  <-- WebSocket, JSON, port 5069 -->  PC (server)
+                            sensors: LibreHardwareMonitor
 ```
 
----
+The server polls the sensors every second and broadcasts telemetry to every
+connected client. Requests from the phone are answered one by one.
 
-## 📱 Использование
+Server → client:
 
-### Настройка
+- `telemetry` — CPU/GPU/RAM readings, plus the game block when a game is detected
+- `exec_result` — output of a terminal command
+- `power_result` — result of a power action
+- `processes_list` — the current process list
+- `kill_process_result` — result of ending a process
 
-1. **Запустите сервер** на ПК, который хотите мониторить
-2. **Убедитесь**, что Android-устройство и ПК находятся в **одной локальной сети**
-3. **Откройте Android-приложение**
-4. **Добавьте профиль ПК** в настройках приложения:
-   - `IP-адрес` сервера (например, `192.168.1.100`)
-   - `MAC-адрес` сетевого адаптера ПК (для Wake-on-LAN)
-   - `Порт` сервера (по умолчанию `5069`)
-5. **Выберите ПК** в списке и нажмите для подключения
+Client → server:
 
-### Умная обработка адресов
+- `exec` — run a command (`shell`: `cmd` or `powershell`)
+- `power` — `lock`, `restart`, `shutdown` or `cancel_shutdown`
+- `get_processes` — ask for the process list
+- `kill_process` — end a process by `pid`
 
-Приложение автоматически нормализует введённый адрес:
-- Удаляет префиксы `http://`, `https://`, `ws://`, `wss://`
-- Убирает концевые слеши и пробелы
-- Если порт не указан, автоматически подставляется `:5069`
+Every request may include `"lang": "ru"` or `"lang": "en"` (see "Language" above).
 
-> Пример: `http://192.168.1.100:5069/` → `192.168.1.100:5069`
+Abridged telemetry example:
 
----
-
-## 📡 Протокол WebSocket
-
-### Порт: `5069` (TCP)
-
-### Сервер → Клиент
-
-#### Телеметрия
 ```json
 {
   "type": "telemetry",
@@ -169,285 +156,41 @@ android/app/build/outputs/apk/debug/app-debug.apk
       "name": "Desktop CPU",
       "temperature": 54.2,
       "frequency": 4200.0,
-      "cores": [
-        { "id": 0, "name": "Ядро 0", "frequency": 4200.0, "temperature": 52.0, "load": 25.0 }
-      ]
+      "cores": [{ "id": 0, "name": "Thread 0", "frequency": 4200.0, "temperature": 52.0, "load": 25.0 }]
     },
-    "ram": {
-      "usedGb": 12.4,
-      "totalGb": 31.9,
-      "usagePercent": 38.8
-    },
+    "ram": { "usedGb": 12.4, "totalGb": 31.9, "usagePercent": 38.8 },
     "gpu": {
       "name": "Desktop GPU",
       "temperature": 58.0,
       "hotspotTemperature": 65.0,
-      "vramTemperature": 68.0,
       "usagePercent": 42.0,
       "vramUsedMb": 4120.0,
       "vramTotalMb": 10240.0
     },
     "game": {
-      "active": true,
-      "name": "Counter-Strike 2",
-      "process": "cs2.exe",
-      "fps": 164.5,
-      "frametimeMs": 6.1,
-      "fps1PercentLow": 118.0,
-      "fps01PercentLow": 94.0,
-      "fpsHistory": [162.0, 164.5],
-      "frametimeHistory": [6.2, 6.1]
+      "active": true, "name": "Counter-Strike 2", "process": "cs2.exe",
+      "fps": 164.5, "frametimeMs": 6.1, "fps1PercentLow": 118.0, "fps01PercentLow": 94.0
     }
   }
 }
 ```
 
-#### Результат команды
-```json
-{
-  "type": "exec_result",
-  "output": "IPv4 Address . . . : 192.168.1.100",
-  "error": "",
-  "exitCode": 0
-}
-```
-
-#### Результат действия питания
-```json
-{
-  "type": "power_result",
-  "action": "lock",
-  "success": true,
-  "message": "Экран заблокирован"
-}
-```
-
-#### Список процессов
-```json
-{
-  "type": "processes_list",
-  "processes": [
-    { "pid": 1234, "name": "example.exe", "title": "Example", "memoryMb": 512.0, "cpuPercent": 3.5, "hasWindow": true }
-  ],
-  "totalCount": 1,
-  "timestamp": 1700000000000
-}
-```
-
-#### Результат завершения процесса
-```json
-{
-  "type": "kill_process_result",
-  "pid": 1234,
-  "success": true,
-  "message": "Процесс завершён"
-}
-```
-
-### Клиент → Сервер
-
-#### Выполнение команды
-```json
-{
-  "type": "exec",
-  "shell": "powershell",
-  "command": "ipconfig"
-}
-```
-
-#### Действие питания
-```json
-{
-  "type": "power",
-  "action": "lock"
-}
-```
-
-> **Доступные действия:** `lock` | `restart` | `shutdown` | `cancel_shutdown`
-
-#### Запрос списка процессов
-```json
-{
-  "type": "get_processes"
-}
-```
-
-#### Завершить процесс
-```json
-{
-  "type": "kill_process",
-  "pid": 1234
-}
-```
-
----
-
-## 📁 Структура проекта
+## Project layout
 
 ```
-DashKotlin/
-├── README.md                          # Этот файл
-├── LICENSE                            # Лицензия MIT
-├── icon.ico                           # Иконка приложения (Windows/Android)
-├── make_release.bat                   # Сборка файлов релиза (MSI + APK)
-├── make_release.ps1                   # Логика сборки релиза
-├── licenses/
-│   └── JetBrainsMono-OFL.txt          # Лицензия шрифта JetBrains Mono (OFL 1.1)
-│
-├── android/                           # Android-приложение
-│   ├── gradlew / gradlew.bat          # Gradle wrapper
-│   ├── app/
-│   │   ├── build.gradle.kts           # Зависимости и настройки сборки
-│   │   └── src/main/
-│   │       ├── AndroidManifest.xml    # Манифест (INTERNET, ACCESS_NETWORK_STATE)
-│   │       ├── res/font/              # JetBrains Mono (Regular/Medium/Bold)
-│   │       └── java/com/dashkotlin/
-│   │           ├── MainActivity.kt    # Входная точка (Compose)
-│   │           ├── data/
-│   │           │   ├── PcProfile.kt       # Модель профиля ПК
-│   │           │   ├── PcRepository.kt    # DataStore Preferences
-│   │           │   ├── TabConfig.kt       # Конфигурация вкладок
-│   │           │   ├── TelemetryData.kt   # Модели пакетов JSON
-│   │           │   └── WebSocketClient.kt # OkHttp WS клиент
-│   │           ├── ui/
-│   │           │   ├── components/
-│   │           │   │   └── MetricCard.kt  # Карточки + Sparkline
-│   │           │   ├── screens/
-│   │           │   │   ├── DashboardScreen.kt  # Основной экран, терминал, питание
-│   │           │   │   ├── DeskModeScreen.kt   # Настольный режим (HUD)
-│   │           │   │   ├── ProcessesTab.kt     # Диспетчер задач
-│   │           │   │   └── TabEditorDialog.kt  # Редактор вкладок
-│   │           │   └── theme/
-│   │           │       ├── Color.kt       # Цветовая палитра
-│   │           │       ├── Theme.kt       # Material 3 тема
-│   │           │       └── Type.kt        # Типографика + MonoFontFamily
-│   │           └── viewmodel/
-│   │               └── TelemetryViewModel.kt # Состояние + WoL
-│   ├── build.gradle.kts
-│   ├── settings.gradle.kts
-│   └── gradle/libs.versions.toml      # Версии зависимостей
-│
-└── server/                            # Сервер для Windows
-    ├── server.py                      # Основной код (GUI + WS)
-    ├── requirements.txt               # Python-зависимости
-    ├── build_exe.bat                  # Сборка EXE
-    ├── build_msi.bat                  # Сборка MSI-установщика
-    ├── build_msi.ps1                  # Логика сборки MSI
-    ├── installer/
-    │   └── DashKotlinServer.wxs      # Исходник MSI (WiX)
-    ├── DashKotlinServer.spec          # Конфиг PyInstaller
-    └── lib/                           # LibreHardwareMonitorLib.dll, HidSharp.dll
+android/   the phone app (Kotlin, Jetpack Compose)
+server/    the PC part (Python, CustomTkinter GUI, LibreHardwareMonitor)
+make_release.bat / .ps1   build both release files
+licenses/  third-party licenses (JetBrains Mono font, OFL)
 ```
 
-> Каталоги `server/dist/`, `server/build/`, `android/app/build/` и `release/`
-> содержат сгенерированные артефакты сборки и не хранятся в репозитории
-> (см. `.gitignore`); готовые файлы публикуются в разделе **Releases**.
+Build outputs (`server/dist`, `android/app/build`, `release`) are not kept in
+the repo; finished files live in Releases.
 
----
+## License
 
-## 🛠️ Технологии
+MIT — see [LICENSE](LICENSE). The JetBrains Mono font used for digits and the
+terminal is under the OFL 1.1 license, see `licenses/JetBrainsMono-OFL.txt`.
 
-| Компонент | Технологии |
-|---|---|
-| **Сервер** | Python 3.12, CustomTkinter, websockets, pythonnet, LibreHardwareMonitorLib |
-| **Android** | Kotlin 2.0, Jetpack Compose, Material 3, OkHttp, Gson, DataStore, Coroutines/Flow, JetBrains Mono (цифры и терминал, OFL) |
-| **Протокол** | WebSocket (JSON), UDP (Wake-on-LAN) |
-| **Сборка** | PyInstaller, Gradle 8.7, AGP 8.5 |
-
----
-
-## ⚙️ Требования
-
-### Сервер (Windows)
-- **ОС:** Windows 10/11 (64-bit)
-- **Установка:** готовый `DashKotlinServer-<версия>-x64.msi` из Releases (Python не требуется)
-- **Права:** Администратор (для доступа к сенсорам CPU через MSR-регистры)
-- **Для сборки из исходников:** Python 3.12+, библиотеки `customtkinter`, `websockets`, `pythonnet`, `pyinstaller`, `pillow`, DLL `LibreHardwareMonitorLib.dll`, `HidSharp.dll`
-
-### Android-приложение
-- **Минимальный Android:** 8.0 (API 26)
-- **Целевой Android:** 14 (API 34)
-- **IDE:** Android Studio (рекомендуется)
-- **Сеть:** Локальная сеть с сервером
-- **Для сборки из исходников:** JDK 17+, Android SDK platform 34 (путь к SDK задаётся в `android/local.properties` — файл не хранится в репозитории)
-
----
-
-## 🔧 Сборка из исходников
-
-### Сервер
-
-```powershell
-# Установка зависимостей
-cd server
-pip install -r requirements.txt
-
-# Запуск из исходников
-python server.py
-
-# Сборка автономного EXE
-pyinstaller --noconsole --onefile --uac-admin `
-    --name "DashKotlinServer" `
-    --add-data "lib;lib" `
-    --collect-all customtkinter `
-    server.py
-
-# Сборка MSI-установщика (WiX Toolset подтянется автоматически)
-.\server\build_msi.bat
-
-# Подготовка файлов релиза (MSI + APK) в папку release\
-.\make_release.bat -Version 2.0.0
-```
-
-### Android
-
-Требуются JDK 17+ и Android SDK (platform 34). Gradle использовать через
-wrapper из каталога `android/` — отдельная установка Gradle не нужна:
-
-```powershell
-cd android
-
-# Сборка Debug APK
-.\gradlew.bat assembleDebug
-
-# Сборка Release APK
-.\gradlew.bat assembleRelease
-
-# Только компиляция Kotlin
-.\gradlew.bat compileDebugKotlin
-```
-
----
-
-## 🧪 Тестовая конфигурация
-
-Проект разрабатывался и тестировался на Windows 10/11 (64-bit) с правами
-Администратора и Android-смартфоне в той же локальной сети Wi-Fi.
-Значения сенсоров зависят от конкретного железа: температуру CPU
-(LibreHardwareMonitor) поддерживают не все платформы.
-
----
-
-## ⚠️ Известные ограничения
-
-1. **Температура CPU** — требует прав Администратора (MSR-регистры процессора)
-2. **Wake-on-LAN** — должен быть включён в BIOS и в настройках сетевого адаптера
-3. **Брандмауэр** — порт `5069/TCP` должен быть открыт для входящих соединений (MSI-установщик добавляет правило автоматически)
-
-## 🔒 Безопасность
-
-> ⚠️ Сервер **не имеет аутентификации**: любой, кто может подключиться к
-> порту `5069`, может выполнять команды на ПК (терминал), завершать процессы
-> и управлять питанием. Используйте сервер **только в доверенной локальной
-> сети**, не пробрасывайте порт в интернет и не открывайте его на
-> публичных интерфейсах.
-
----
-
-## 📄 Лицензия
-
-Проект распространяется по лицензии [MIT](LICENSE).
-
----
-
-*DashKotlin — мониторинг и управление ПК прямо с вашего телефона.*
+Made by [blvckjxck](https://github.com/blvckjxck). Questions and ideas are
+welcome on Discord: @blvckjxck.

@@ -28,6 +28,7 @@ class PcRepository(private val context: Context) {
         private val KEY_COLOR_INDEX = intPreferencesKey("color_index")
         private val KEY_TAB_CONFIGS = stringPreferencesKey("tab_configs")
         private val KEY_DESK_SETTINGS = stringPreferencesKey("desk_settings")
+        private val KEY_UI_LANGUAGE = stringPreferencesKey("ui_language")
     }
 
     // ─── Public API ────────────────────────────────────────────────────
@@ -122,7 +123,7 @@ class PcRepository(private val context: Context) {
         val current = getProfiles().first()
         if (current.isEmpty() && !legacyIp.isNullOrBlank()) {
             val defaultProfile = PcProfile(
-                name = "Основной ПК",
+                name = AppStrings.forLanguage(getUiLanguage().first()).legacyPcName,
                 ip = legacyIp.trim(),
                 macAddress = legacyMac?.trim() ?: "",
                 icon = PcIcon.COMPUTER,
@@ -203,6 +204,19 @@ class PcRepository(private val context: Context) {
     suspend fun saveDeskModeSettings(settings: DeskModeSettings) {
         context.dataStore.edit { prefs ->
             prefs[KEY_DESK_SETTINGS] = gson.toJson(settings)
+        }
+    }
+
+    // ─── Interface Language ──────────────────────────────────────────
+
+    /** Выбранный язык интерфейса; если не сохранён — язык системы (см. AppLanguage). */
+    fun getUiLanguage(): Flow<AppLanguage> = context.dataStore.data.map { prefs ->
+        AppLanguage.fromCode(prefs[KEY_UI_LANGUAGE])
+    }
+
+    suspend fun setUiLanguage(language: AppLanguage) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_UI_LANGUAGE] = language.code
         }
     }
 }

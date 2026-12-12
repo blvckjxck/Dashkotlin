@@ -29,6 +29,7 @@ import com.dashkotlin.ui.theme.MonoFontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dashkotlin.data.LocalAppStrings
 import com.dashkotlin.data.TelemetryData
 import com.dashkotlin.ui.theme.loadColor
 import com.dashkotlin.ui.theme.tempColor
@@ -161,6 +162,7 @@ fun InteractiveSparkline(
     unit: String = "",
     heightDp: Int = 46
 ) {
+    val s = LocalAppStrings.current
     if (data.size < 2) {
         Box(
             modifier = modifier
@@ -169,7 +171,7 @@ fun InteractiveSparkline(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                "Сбор данных для графика...",
+                s.chartCollecting,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
             )
@@ -198,7 +200,7 @@ fun InteractiveSparkline(
                     border = androidx.compose.foundation.BorderStroke(1.dp, lineColor.copy(alpha = 0.5f))
                 ) {
                     Text(
-                        text = "Точка: %.1f%s (%d сек назад)".format(valAt, unit, secAgo),
+                        text = s.fmt(s.chartPoint, valAt, unit, secAgo),
                         style = MaterialTheme.typography.labelSmall,
                         color = lineColor,
                         fontWeight = FontWeight.Bold,
@@ -208,7 +210,7 @@ fun InteractiveSparkline(
                 }
             } else {
                 Text(
-                    text = "История (60 сек) • проведите для просмотра",
+                    text = s.chartHistoryHint,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
                 )
@@ -360,6 +362,7 @@ fun CpuCard(
     tempHistory: List<Float>,
     freqHistory: List<Float>
 ) {
+    val s = LocalAppStrings.current
     var coresExpanded by remember { mutableStateOf(false) }
 
     Card(
@@ -386,7 +389,7 @@ fun CpuCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Процессор (CPU)",
+                            text = s.cpuTitle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -411,7 +414,7 @@ fun CpuCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Температура CPU",
+                        text = s.cpuTemperature,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
@@ -443,7 +446,7 @@ fun CpuCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Частота ядер",
+                        text = s.coreFrequency,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
@@ -492,7 +495,7 @@ fun CpuCard(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Логические потоки (${telemetry.cpu.cores.size})",
+                                text = s.fmt(s.logicalThreads, telemetry.cpu.cores.size),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -500,7 +503,7 @@ fun CpuCard(
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = if (coresExpanded) "Свернуть" else "Развернуть",
+                                text = if (coresExpanded) s.collapse else s.expand,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -592,6 +595,7 @@ fun GpuCard(
     gpuTempHistory: List<Float>,
     gpuLoadHistory: List<Float>
 ) {
+    val s = LocalAppStrings.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -616,7 +620,7 @@ fun GpuCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Видеокарта (GPU)",
+                            text = s.gpuTitle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -642,7 +646,7 @@ fun GpuCard(
                 ) {
                     Column {
                         Text(
-                            text = "Температура GPU",
+                            text = s.gpuTemperature,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                         )
@@ -698,7 +702,7 @@ fun GpuCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Нагрузка видеоядра",
+                        text = s.gpuCoreLoad,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
@@ -744,7 +748,7 @@ fun GpuCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Видеопамять (VRAM)",
+                            text = s.vramTitle,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -774,12 +778,12 @@ fun GpuCard(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Свободно: %.1f GB".format((totalGb - usedGb).coerceAtLeast(0f)),
+                            text = s.fmt(s.freeGb, (totalGb - usedGb).coerceAtLeast(0f)),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                         )
                         Text(
-                            text = "Всего: %.1f GB".format(totalGb),
+                            text = s.fmt(s.totalGb, totalGb),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                         )
@@ -797,6 +801,7 @@ fun RamCard(
     telemetry: TelemetryData,
     ramHistory: List<Float>
 ) {
+    val s = LocalAppStrings.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -814,7 +819,7 @@ fun RamCard(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Оперативная память (RAM)",
+                    text = s.ramTitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -832,7 +837,7 @@ fun RamCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Занято памяти",
+                    text = s.ramUsed,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
@@ -871,12 +876,12 @@ fun RamCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Свободно: %.1f GB".format((total - used).coerceAtLeast(0f)),
+                    text = s.fmt(s.freeGb, (total - used).coerceAtLeast(0f)),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                 )
                 Text(
-                    text = "Всего модулей: %.1f GB".format(total),
+                    text = s.fmt(s.ramTotalModules, total),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                 )
@@ -891,6 +896,7 @@ fun RamCard(
 fun GameFpsCard(
     telemetry: TelemetryData
 ) {
+    val s = LocalAppStrings.current
     val game = telemetry.game
     var fullTelemetryExpanded by remember { mutableStateOf(false) }
 
@@ -920,12 +926,12 @@ fun GameFpsCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Игровой монитор",
+                            text = s.gameMonitor,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = if (game.active) (game.name.ifBlank { game.process }) else "Игра не запущена",
+                            text = if (game.active) (game.name.ifBlank { game.process }) else s.gameNotRunning,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (game.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                             fontWeight = if (game.active) FontWeight.SemiBold else FontWeight.Normal
@@ -949,7 +955,7 @@ fun GameFpsCard(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = if (game.active) "В ИГРЕ" else "Ожидание",
+                            text = if (game.active) s.inGame else s.waiting,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (game.active) Color(0xFF4CAF50) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                             fontWeight = FontWeight.Bold
@@ -969,7 +975,7 @@ fun GameFpsCard(
                 ) {
                     Column {
                         Text(
-                            text = "Частота кадров (FPS)",
+                            text = s.frameRateFps,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                         )
@@ -1009,7 +1015,7 @@ fun GameFpsCard(
                             horizontalAlignment = Alignment.End
                         ) {
                             Text(
-                                text = "Фреймтайм",
+                                text = s.frametime,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                             )
@@ -1060,7 +1066,7 @@ fun GameFpsCard(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Полная телеметрия (1% Low, 0.1% Low, фреймтайм)",
+                                text = s.fullTelemetry,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -1137,7 +1143,7 @@ fun GameFpsCard(
                         if (game.frametimeHistory.isNotEmpty()) {
                             Column {
                                 Text(
-                                    text = "График времени кадра (Frametime, мс)",
+                                    text = s.frametimeChartTitle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                                 )
@@ -1161,13 +1167,13 @@ fun GameFpsCard(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Ожидание запуска игры...",
+                        text = s.gameWaitingTitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Поддерживается мониторинг любых игр DirectX/Vulkan через MSI Afterburner или RTSS.",
+                        text = s.gameWaitingHint,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center

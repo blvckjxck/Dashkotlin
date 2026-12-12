@@ -123,6 +123,18 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
     val deskSettings: StateFlow<DeskModeSettings> = pcRepo.getDeskModeSettings()
         .stateIn(viewModelScope, SharingStarted.Eagerly, DeskModeSettings())
 
+    // ── Interface Language ─────────────────────────────────────────
+    val uiLanguage: StateFlow<AppLanguage> = pcRepo.getUiLanguage()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppLanguage.systemDefault())
+
+    private fun strings(): AppStrings = AppStrings.forLanguage(uiLanguage.value)
+
+    fun setUiLanguage(language: AppLanguage) {
+        viewModelScope.launch {
+            pcRepo.setUiLanguage(language)
+        }
+    }
+
     // ── Task Manager State ─────────────────────────────────────────
     private val _isLoadingProcesses = MutableStateFlow(false)
     val isLoadingProcesses: StateFlow<Boolean> = _isLoadingProcesses.asStateFlow()
@@ -313,7 +325,8 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
                     val conn = (_pcConnections.value[pcId] ?: PcConnectionState(pcId = pcId))
                         .copy(connectionState = ConnectionState.DISCONNECTED)
                     _pcConnections.value = _pcConnections.value + (pcId to conn)
-                }
+                },
+                languageProvider = { uiLanguage.value }
             )
             webSocketClients[pcId] = client
             client.connect(profile.ip)
@@ -375,7 +388,7 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
                     _consoleHistory.value = _consoleHistory.value + entry
                 }
                 "power_result" -> {
-                    _powerStatus.value = packet.message ?: (if (packet.success == true) "Действие выполнено" else "Ошибка")
+                    _powerStatus.value = packet.message ?: (if (packet.success == true) strings().actionDone else strings().actionError)
                 }
                 "processes_list" -> {
                     _isLoadingProcesses.value = false
@@ -389,7 +402,7 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
                 "kill_process_result" -> {
                     val ok = packet.success == true
                     _processActionStatus.value = packet.message
-                        ?: if (ok) "Процесс завершен" else "Не удалось завершить процесс"
+                        ?: if (ok) strings().processEnded else strings().processEndFailed
                     if (ok && pcId == _selectedPcId.value) {
                         requestProcesses(showLoader = false)
                     }
@@ -429,7 +442,7 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         pendingCmd = cmd
         _isExecuting.value = true
 
-        val req = ExecCommandRequest(shell = shell, command = cmd)
+        val req = ExecCommandRequest(shell = shell, command = cmd, lang = uiLanguage.value.code)
         webSocketClients[activePc]?.send(gson.toJson(req))
     }
 
@@ -437,25 +450,26 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         val activePc = _selectedPcId.value ?: return
         val conns = _pcConnections.value[activePc]
         if (conns?.isConnected != true) return
-        val req = PowerActionRequest(action = action)
+        val req = PowerActionRequest(action = action, lang = uiLanguage.value.code)
         webSocketClients[activePc]?.send(gson.toJson(req))
     }
 
     fun sendWakeOnLan(targetPcId: String? = null) {
+        val s = strings()
         viewModelScope.launch(Dispatchers.IO) {
             val pcId = targetPcId ?: _selectedPcId.value
             val profile = profiles.value.find { it.id == pcId }
             val mac = profile?.macAddress?.takeIf { it.isNotBlank() } ?: _macAddress.value
 
             if (mac.isBlank() || mac == "00:00:00:00:00:00") {
-                _powerStatus.value = "Ошибка: MAC-адрес не указан. Подключитесь к ПК один раз или укажите MAC вручную."
+                _powerStatus.value = s.macNotSpecified
                 return@launch
             }
 
             try {
                 val cleanMac = mac.replace("[:-]".toRegex(), "")
                 if (cleanMac.length != 12) {
-                    _powerStatus.value = "Неверный формат MAC: $mac"
+                    _powerStatus.value = s.fmt(s.macInvalidFormat, mac)
                     return@launch
                 }
 
@@ -481,9 +495,9 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
                     socket.send(packet7)
                 }
                 val name = profile?.displayName ?: mac
-                _powerStatus.value = "Сигнал Wake-on-LAN отправлен: $name"
+                _powerStatus.value = s.fmt(s.wolSent, name)
             } catch (e: Exception) {
-                _powerStatus.value = "Ошибка Wake-on-LAN: ${e.message}"
+                _powerStatus.value = s.fmt(s.wolError, e.message)
             }
         }
     }
@@ -529,7 +543,7 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         if (showLoader) {
             _isLoadingProcesses.value = true
         }
-        val req = GetProcessesRequest()
+        val req = GetProcessesRequest(lang = uiLanguage.value.code)
         val sent = webSocketClients[activePc]?.send(gson.toJson(req)) ?: false
         if (!sent) {
             _isLoadingProcesses.value = false
@@ -540,7 +554,7 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         val activePc = _selectedPcId.value ?: return
         val conns = _pcConnections.value[activePc]
         if (conns?.isConnected != true) return
-        val req = KillProcessRequest(pid = pid)
+        val req = KillProcessRequest(pid = pid, lang = uiLanguage.value.code)
         webSocketClients[activePc]?.send(gson.toJson(req))
     }
 

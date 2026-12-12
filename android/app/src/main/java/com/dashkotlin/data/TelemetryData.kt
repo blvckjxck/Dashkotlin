@@ -5,21 +5,25 @@ package com.dashkotlin.data
 data class ExecCommandRequest(
     val type: String = "exec",
     val shell: String,
-    val command: String
+    val command: String,
+    val lang: String? = null
 )
 
 data class PowerActionRequest(
     val type: String = "power",
-    val action: String
+    val action: String,
+    val lang: String? = null
 )
 
 data class GetProcessesRequest(
-    val type: String = "get_processes"
+    val type: String = "get_processes",
+    val lang: String? = null
 )
 
 data class KillProcessRequest(
     val type: String = "kill_process",
-    val pid: Int
+    val pid: Int,
+    val lang: String? = null
 )
 
 // ── Incoming Messages ──

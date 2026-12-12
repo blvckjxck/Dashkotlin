@@ -1,11 +1,12 @@
 """
-DashKotlin Telemetry & Remote Control Server v2.1
+DashKotlin Telemetry & Remote Control Server v2.2
 Python 3.12 | CustomTkinter GUI | WebSocket | LibreHardwareMonitor | Wake-on-LAN
 """
 
 import os
 import sys
 import json
+import locale
 import time
 import math
 import re
@@ -14,6 +15,7 @@ import struct
 import asyncio
 import threading
 import subprocess
+import webbrowser
 import ctypes
 import ctypes.wintypes as wintypes
 import socket
@@ -21,9 +23,191 @@ import winreg
 from datetime import datetime
 
 import customtkinter as ctk
+import tkinter as tk
 import websockets
 
 PORT = 5069
+VERSION = "2.2"
+
+# ─── Localization (RU/EN) ───────────────────────────────────────────
+# Выбор языка интерфейса сервера: хранится в %APPDATA%\DashKotlin\config.json,
+# по умолчанию — язык системы (русский интерфейс Windows -> ru, иначе en).
+# Сообщения отдельному клиенту (ответы на его запросы) отправляются на языке,
+# который клиент прислал в поле "lang", либо на языке интерфейса сервера.
+
+def _system_language() -> str:
+    try:
+        lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+        return "ru" if (lang_id & 0x3FF) == 0x19 else "en"
+    except Exception:
+        loc = (locale.getlocale()[0] or "").lower()
+        return "ru" if loc.startswith("ru") else "en"
+
+
+def _config_path() -> str:
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    cfg_dir = os.path.join(base, "DashKotlin")
+    os.makedirs(cfg_dir, exist_ok=True)
+    return os.path.join(cfg_dir, "config.json")
+
+
+def _load_saved_language() -> str:
+    try:
+        with open(_config_path(), encoding="utf-8") as f:
+            lang = json.load(f).get("lang")
+        if lang in ("ru", "en"):
+            return lang
+    except Exception:
+        pass
+    return _system_language()
+
+
+def _save_language(lang: str) -> None:
+    try:
+        with open(_config_path(), "w", encoding="utf-8") as f:
+            json.dump({"lang": lang}, f)
+    except Exception:
+        pass
+
+
+_LANG = _load_saved_language()
+
+STRINGS = {
+    "ru": {
+        "status_stopped": "● Остановлен",
+        "status_running": "● Запущен",
+        "clients": "Клиентов: {0}",
+        "tab_telemetry": "Телеметрия",
+        "tab_log": "Журнал событий",
+        "tab_about": "О программе",
+        "start": "Запустить",
+        "stop": "Остановить",
+        "ram_physical": "RAM (Физ.)",
+        "vram_used_label": "VRAM Использовано:",
+        "local_control": "Локальное управление:",
+        "lock_btn": "Заблокировать",
+        "cancel_shutdown_btn": "Отменить выключение",
+        "admin_ok": "✓ Запущено от Администратора",
+        "admin_no": "⚠ Нет прав Администратора (датчики могут быть ограничены)",
+        "language_label": "Язык",
+        "client_word": "клиент",
+        "cpu_load_label": "Загрузка CPU:",
+        "threads_label": "Логические потоки ({0})",
+        "game_card_title": "Игровой монитор",
+        "game_not_running": "Игра не запущена",
+        "about_text": (
+            "DashKotlin Server v{version}\n\n"
+            "Программа отправляет телеметрию компьютера напрямую на ваш телефон: температуру "
+            "процессора и видеокарты, загрузку, память, а в играх — ещё и FPS.\n\n"
+            "С телефона можно открыть терминал, посмотреть запущенные процессы, заблокировать "
+            "или выключить ПК и разбудить его по сети.\n\n"
+            "Для обратной связи: Discord — @blvckjxck"
+        ),
+        "about_admin_note": "Запуск от администратора нужен для того, чтобы датчик процессора отдавал температуру.",
+        "lib_not_found": (
+            "Папка 'lib' с LibreHardwareMonitorLib.dll не найдена!\n"
+            "Ожидаемый путь: {path}\n"
+            "Переустановите DashKotlin Server через MSI-установщик из раздела Releases."
+        ),
+        "log_mac_wol": "MAC для Wake-on-LAN: {mac}",
+        "log_sensors_ok": "Датчики LibreHardwareMonitor инициализированы ✓",
+        "log_sensors_error": "ОШИБКА инициализации датчиков: {error}",
+        "server_started_log": "WebSocket сервер запущен на ws://{ip}:{port}",
+        "server_stopped_log": "Сервер остановлен",
+        "loop_error_log": "Сбой цикла сервера: {error}",
+        "client_connected": "Подключился: {addr}",
+        "client_disconnected": "Отключился: {addr}",
+        "conn_error_log": "Ошибка соединения {addr}: {error}",
+        "exec_log": "Команда [{shell}] от {addr}: {cmd}",
+        "power_log": "Питание [{action}] от {addr}",
+        "kill_log": "Завершение процесса PID={pid} от {addr}",
+        "sensor_poll_error": "Ошибка опроса датчиков: {error}",
+        "exec_timeout": "Превышено время ожидания ({timeout} сек)",
+        "power_shutdown_msg": "ПК выключится через 5 секунд",
+        "power_restart_msg": "ПК перезагрузится через 5 секунд",
+        "power_lock_msg": "ПК заблокирован",
+        "power_cancelled_msg": "Выключение/перезагрузка отменена",
+        "power_unknown": "Неизвестное действие: {action}",
+        "shutdown_comment": "DashKotlin: выключение по запросу с телефона",
+        "restart_comment": "DashKotlin: перезагрузка по запросу с телефона",
+        "kill_invalid_pid": "Некорректный PID процесса",
+        "kill_system_pid": "Нельзя завершить системный процесс (PID {pid})",
+        "kill_self": "Нельзя завершить сам сервер DashKotlin",
+        "kill_done_fallback": "Процесс (PID {pid}) завершен",
+        "kill_error_fallback": "Ошибка завершения (код {code})",
+        "kill_timeout": "Таймаут завершения процесса PID {pid}",
+        "thread_name": "Поток {n}",
+    },
+    "en": {
+        "status_stopped": "● Stopped",
+        "status_running": "● Running",
+        "clients": "Clients: {0}",
+        "tab_telemetry": "Telemetry",
+        "tab_log": "Event log",
+        "tab_about": "About",
+        "start": "Start",
+        "stop": "Stop",
+        "ram_physical": "RAM (physical)",
+        "vram_used_label": "VRAM used:",
+        "local_control": "Local controls:",
+        "lock_btn": "Lock",
+        "cancel_shutdown_btn": "Cancel shutdown",
+        "admin_ok": "✓ Running as Administrator",
+        "admin_no": "⚠ Not running as Administrator (sensors may be limited)",
+        "language_label": "Language",
+        "client_word": "client",
+        "cpu_load_label": "CPU load:",
+        "threads_label": "Logical threads ({0})",
+        "game_card_title": "Game monitor",
+        "game_not_running": "No game running",
+        "about_text": (
+            "DashKotlin Server v{version}\n\n"
+            "This program sends your PC's telemetry straight to your phone: CPU and GPU "
+            "temperatures, load, memory — plus FPS while gaming.\n\n"
+            "From the phone you can open a terminal, see what's running, lock or shut down "
+            "the PC, and wake it up over the network.\n\n"
+            "For feedback: Discord — @blvckjxck"
+        ),
+        "about_admin_note": "Running as Administrator is needed for the CPU sensor to report its temperature.",
+        "lib_not_found": (
+            "The 'lib' folder with LibreHardwareMonitorLib.dll was not found!\n"
+            "Expected path: {path}\n"
+            "Reinstall DashKotlin Server using the MSI installer from the Releases section."
+        ),
+        "log_mac_wol": "MAC for Wake-on-LAN: {mac}",
+        "log_sensors_ok": "LibreHardwareMonitor sensors initialized ✓",
+        "log_sensors_error": "Sensor initialization error: {error}",
+        "server_started_log": "WebSocket server started on ws://{ip}:{port}",
+        "server_stopped_log": "Server stopped",
+        "loop_error_log": "Server loop error: {error}",
+        "client_connected": "Connected: {addr}",
+        "client_disconnected": "Disconnected: {addr}",
+        "conn_error_log": "Connection error {addr}: {error}",
+        "exec_log": "Command [{shell}] from {addr}: {cmd}",
+        "power_log": "Power [{action}] from {addr}",
+        "kill_log": "Ending process PID={pid} from {addr}",
+        "sensor_poll_error": "Sensor polling error: {error}",
+        "exec_timeout": "Timed out after {timeout} s",
+        "power_shutdown_msg": "PC will shut down in 5 seconds",
+        "power_restart_msg": "PC will restart in 5 seconds",
+        "power_lock_msg": "PC locked",
+        "power_cancelled_msg": "Shutdown/restart cancelled",
+        "power_unknown": "Unknown action: {action}",
+        "shutdown_comment": "DashKotlin: shutdown requested from phone",
+        "restart_comment": "DashKotlin: restart requested from phone",
+        "kill_invalid_pid": "Invalid process PID",
+        "kill_system_pid": "Cannot end a system process (PID {pid})",
+        "kill_self": "Cannot end the DashKotlin server itself",
+        "kill_done_fallback": "Process (PID {pid}) ended",
+        "kill_error_fallback": "Failed to end process (code {code})",
+        "kill_timeout": "Timed out ending process PID {pid}",
+        "thread_name": "Thread {n}",
+    },
+}
+
+
+def _strings(lang: str | None = None) -> dict:
+    return STRINGS.get(lang or _LANG) or STRINGS["en"]
 
 # ─── Helpers ────────────────────────────────────────────────────────
 
@@ -131,11 +315,7 @@ def init_monitor():
 
     dll_dir = resource_path("lib")
     if not os.path.isdir(dll_dir):
-        raise FileNotFoundError(
-            f"Папка 'lib' с LibreHardwareMonitorLib.dll не найдена!\n"
-            f"Ожидаемый путь: {dll_dir}\n"
-            "Переустановите DashKotlin Server через MSI-установщик из раздела Releases."
-        )
+        raise FileNotFoundError(_strings()["lib_not_found"].format(path=dll_dir))
 
     if dll_dir not in sys.path:
         sys.path.insert(0, dll_dir)
@@ -378,7 +558,7 @@ def read_telemetry() -> dict | None:
         for i in range(1, total_threads + 1):
             cores_dict[i] = {
                 "id": i,
-                "name": f"Поток {i}",
+                "name": _strings()["thread_name"].format(n=i),
                 "frequency": None,
                 "temperature": None,
                 "load": None
@@ -446,7 +626,7 @@ def read_telemetry() -> dict | None:
                             if cid not in cores_dict:
                                 cores_dict[cid] = {
                                     "id": cid,
-                                    "name": f"Поток {cid}",
+                                    "name": _strings()["thread_name"].format(n=cid),
                                     "frequency": None,
                                     "temperature": None,
                                     "load": None
@@ -505,7 +685,7 @@ def read_telemetry() -> dict | None:
 
 # ─── Remote Execution & Power Control ──────────────────────────────
 
-def execute_command(shell: str, command: str, timeout: int = 30) -> dict:
+def execute_command(shell: str, command: str, timeout: int = 30, lang: str | None = None) -> dict:
     """Execute CMD or PowerShell command with encoding handling."""
     creation_flags = 0x08000000  # CREATE_NO_WINDOW
     try:
@@ -527,31 +707,32 @@ def execute_command(shell: str, command: str, timeout: int = 30) -> dict:
             return {"output": out, "error": err, "exitCode": proc.returncode}
         except subprocess.TimeoutExpired:
             proc.kill()
-            return {"output": "", "error": f"Превышено время ожидания ({timeout} сек)", "exitCode": -1}
+            return {"output": "", "error": _strings(lang)["exec_timeout"].format(timeout=timeout), "exitCode": -1}
     except Exception as e:
         return {"output": "", "error": str(e), "exitCode": -1}
 
 
-def power_action(action: str) -> dict:
+def power_action(action: str, lang: str | None = None) -> dict:
     """Execute PC power management action."""
+    s = _strings(lang)
     action = action.lower().strip()
     try:
         if action == "shutdown":
-            subprocess.run(["shutdown", "/s", "/t", "5", "/c", "DashKotlin: выключение по запросу с телефона"],
+            subprocess.run(["shutdown", "/s", "/t", "5", "/c", s["shutdown_comment"]],
                            creationflags=0x08000000)
-            return {"action": action, "success": True, "message": "ПК выключится через 5 секунд"}
+            return {"action": action, "success": True, "message": s["power_shutdown_msg"]}
         elif action == "restart":
-            subprocess.run(["shutdown", "/r", "/t", "5", "/c", "DashKotlin: перезагрузка по запросу с телефона"],
+            subprocess.run(["shutdown", "/r", "/t", "5", "/c", s["restart_comment"]],
                            creationflags=0x08000000)
-            return {"action": action, "success": True, "message": "ПК перезагрузится через 5 секунд"}
+            return {"action": action, "success": True, "message": s["power_restart_msg"]}
         elif action == "lock":
             ctypes.windll.user32.LockWorkStation()
-            return {"action": action, "success": True, "message": "ПК заблокирован"}
+            return {"action": action, "success": True, "message": s["power_lock_msg"]}
         elif action == "cancel_shutdown":
             subprocess.run(["shutdown", "/a"], creationflags=0x08000000)
-            return {"action": action, "success": True, "message": "Выключение/перезагрузка отменена"}
+            return {"action": action, "success": True, "message": s["power_cancelled_msg"]}
         else:
-            return {"action": action, "success": False, "message": f"Неизвестное действие: {action}"}
+            return {"action": action, "success": False, "message": s["power_unknown"].format(action=action)}
     except Exception as e:
         return {"action": action, "success": False, "message": str(e)}
 
@@ -710,17 +891,18 @@ def get_processes_list() -> list[dict]:
     return results
 
 
-def kill_process_by_pid(pid: int) -> dict:
+def kill_process_by_pid(pid: int, lang: str | None = None) -> dict:
     """Terminate a process by PID using taskkill."""
+    s = _strings(lang)
     try:
         pid_int = int(pid)
     except (TypeError, ValueError):
-        return {"pid": 0, "success": False, "message": "Некорректный PID процесса"}
+        return {"pid": 0, "success": False, "message": s["kill_invalid_pid"]}
 
     if pid_int <= 4:
-        return {"pid": pid_int, "success": False, "message": f"Нельзя завершить системный процесс (PID {pid_int})"}
+        return {"pid": pid_int, "success": False, "message": s["kill_system_pid"].format(pid=pid_int)}
     if pid_int == os.getpid():
-        return {"pid": pid_int, "success": False, "message": "Нельзя завершить сам сервер DashKotlin"}
+        return {"pid": pid_int, "success": False, "message": s["kill_self"]}
 
     try:
         proc = subprocess.Popen(
@@ -733,10 +915,10 @@ def kill_process_by_pid(pid: int) -> dict:
         out = decode_bytes(stdout_b).strip()
         err = decode_bytes(stderr_b).strip()
         if proc.returncode == 0:
-            return {"pid": pid_int, "success": True, "message": out or f"Процесс (PID {pid_int}) завершен"}
-        return {"pid": pid_int, "success": False, "message": err or out or f"Ошибка завершения (код {proc.returncode})"}
+            return {"pid": pid_int, "success": True, "message": out or s["kill_done_fallback"].format(pid=pid_int)}
+        return {"pid": pid_int, "success": False, "message": err or out or s["kill_error_fallback"].format(code=proc.returncode)}
     except subprocess.TimeoutExpired:
-        return {"pid": pid_int, "success": False, "message": f"Таймаут завершения процесса PID {pid_int}"}
+        return {"pid": pid_int, "success": False, "message": s["kill_timeout"].format(pid=pid_int)}
     except Exception as e:
         return {"pid": pid_int, "success": False, "message": str(e)}
 
@@ -747,7 +929,7 @@ class DashKotlinApp(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        self.title("DashKotlin Server v2.1")
+        self.title(f"DashKotlin Server v{VERSION}")
         self.geometry("820x640")
         self.minsize(700, 540)
 
@@ -767,6 +949,9 @@ class DashKotlinApp(ctk.CTk):
         self.server_running = False
         self.loop: asyncio.AbstractEventLoop | None = None
         self.monitor_ok = False
+        self.lang = _LANG
+        self._log_lines: list[str] = []
+        self._hist: dict[str, list[float]] = {"cpu_temp": [], "gpu_temp": [], "ram_pct": [], "fps": []}
 
         self._build_ui()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -774,6 +959,9 @@ class DashKotlinApp(ctk.CTk):
         # Init sensors and auto-start server
         self.after(200, self._init_monitor)
         self.after(600, self._start_server)
+
+    def _t(self, key: str) -> str:
+        return _strings(self.lang)[key]
 
     def _build_ui(self):
         self.grid_columnconfigure(0, weight=1)
@@ -792,7 +980,7 @@ class DashKotlinApp(ctk.CTk):
 
         self.status_label = ctk.CTkLabel(
             header,
-            text="● Остановлен",
+            text=self._t("status_stopped"),
             text_color="#F44336",
             font=ctk.CTkFont(size=14, weight="bold")
         )
@@ -800,7 +988,7 @@ class DashKotlinApp(ctk.CTk):
 
         self.clients_label = ctk.CTkLabel(
             header,
-            text="Клиентов: 0",
+            text=self._t("clients").format(0),
             font=ctk.CTkFont(size=14)
         )
         self.clients_label.grid(row=0, column=2, sticky="e")
@@ -846,9 +1034,24 @@ class DashKotlinApp(ctk.CTk):
         btn_box = ctk.CTkFrame(ctrl, fg_color="transparent")
         btn_box.grid(row=0, column=1, sticky="e")
 
+        ctk.CTkLabel(
+            btn_box,
+            text=self._t("language_label"),
+            font=ctk.CTkFont(size=13)
+        ).pack(side="left", padx=(8, 2))
+
+        self.lang_btn = ctk.CTkSegmentedButton(
+            btn_box,
+            values=["Русский", "English"],
+            command=self._on_language_change,
+            width=170
+        )
+        self.lang_btn.pack(side="left", padx=4)
+        self.lang_btn.set("Русский" if self.lang == "ru" else "English")
+
         self.start_btn = ctk.CTkButton(
             btn_box,
-            text="Запустить",
+            text=self._t("start"),
             command=self._start_server,
             fg_color="#4CAF50",
             hover_color="#388E3C",
@@ -858,7 +1061,7 @@ class DashKotlinApp(ctk.CTk):
 
         self.stop_btn = ctk.CTkButton(
             btn_box,
-            text="Остановить",
+            text=self._t("stop"),
             command=self._stop_server,
             fg_color="#F44336",
             hover_color="#D32F2F",
@@ -871,15 +1074,19 @@ class DashKotlinApp(ctk.CTk):
         self.tabview = ctk.CTkTabview(self)
         self.tabview.grid(row=2, column=0, sticky="nsew", padx=16, pady=(0, 8))
 
-        tab_hw = self.tabview.add("Телеметрия")
-        tab_log = self.tabview.add("Журнал событий")
-        tab_help = self.tabview.add("О программе")
+        tab_hw = self.tabview.add(self._t("tab_telemetry"))
+        tab_log = self.tabview.add(self._t("tab_log"))
+        tab_help = self.tabview.add(self._t("tab_about"))
 
         # ── Telemetry Tab UI ──
         tab_hw.grid_columnconfigure(0, weight=1)
+        tab_hw.grid_rowconfigure(0, weight=1)
+        hw_scroll = ctk.CTkScrollableFrame(tab_hw)
+        hw_scroll.grid(row=0, column=0, sticky="nsew")
+        hw_scroll.grid_columnconfigure(0, weight=1)
 
         # CPU Card
-        cpu_frame = ctk.CTkFrame(tab_hw)
+        cpu_frame = ctk.CTkFrame(hw_scroll)
         cpu_frame.grid(row=0, column=0, sticky="ew", pady=(0, 6))
         cpu_frame.grid_columnconfigure(1, weight=1)
 
@@ -900,13 +1107,36 @@ class DashKotlinApp(ctk.CTk):
         )
         self.cpu_freq_lbl.grid(row=0, column=3, padx=12, sticky="e")
 
+        # Средняя загрузка CPU по всем потокам
+        ctk.CTkLabel(
+            cpu_frame, text=self._t("cpu_load_label"), font=ctk.CTkFont(size=12), text_color="#80CBC4"
+        ).grid(row=1, column=0, padx=12, pady=(0, 2), sticky="w")
+        self.cpu_load_lbl = ctk.CTkLabel(
+            cpu_frame, text="—%", font=ctk.CTkFont(family="Consolas", size=14, weight="bold")
+        )
+        self.cpu_load_lbl.grid(row=1, column=1, padx=4, pady=(0, 2), sticky="w")
+
+        # График температуры CPU (60 секунд)
+        self.cpu_spark = tk.Canvas(cpu_frame, height=36, bg="#161A23", highlightthickness=0, bd=0)
+        self.cpu_spark.grid(row=2, column=0, columnspan=4, padx=12, pady=(2, 6), sticky="ew")
+
+        # Детализация по логическим потокам
+        self.threads_hdr_lbl = ctk.CTkLabel(
+            cpu_frame, text=self._t("threads_label").format(0), font=ctk.CTkFont(size=12, weight="bold")
+        )
+        self.threads_hdr_lbl.grid(row=3, column=0, columnspan=4, padx=12, pady=(2, 2), sticky="w")
+        self.threads_text = ctk.CTkTextbox(
+            cpu_frame, height=128, font=ctk.CTkFont(family="Consolas", size=12), state="disabled", wrap="none"
+        )
+        self.threads_text.grid(row=4, column=0, columnspan=4, padx=12, pady=(0, 8), sticky="ew")
+
         # RAM Card (Физическая память)
-        ram_frame = ctk.CTkFrame(tab_hw)
+        ram_frame = ctk.CTkFrame(hw_scroll)
         ram_frame.grid(row=1, column=0, sticky="ew", pady=(0, 6))
         ram_frame.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(
-            ram_frame, text="RAM (Физ.)", font=ctk.CTkFont(size=14, weight="bold"), text_color="#80CBC4"
+            ram_frame, text=self._t("ram_physical"), font=ctk.CTkFont(size=14, weight="bold"), text_color="#80CBC4"
         ).grid(row=0, column=0, padx=12, pady=6, sticky="w")
 
         self.ram_lbl = ctk.CTkLabel(ram_frame, text="— / — GB", font=ctk.CTkFont(family="Consolas", size=14))
@@ -921,8 +1151,12 @@ class DashKotlinApp(ctk.CTk):
         self.ram_bar.grid(row=1, column=0, columnspan=3, padx=12, pady=(0, 8), sticky="ew")
         self.ram_bar.set(0)
 
+        # График загрузки RAM (60 секунд)
+        self.ram_spark = tk.Canvas(ram_frame, height=36, bg="#161A23", highlightthickness=0, bd=0)
+        self.ram_spark.grid(row=2, column=0, columnspan=3, padx=12, pady=(0, 8), sticky="ew")
+
         # GPU Card
-        gpu_frame = ctk.CTkFrame(tab_hw)
+        gpu_frame = ctk.CTkFrame(hw_scroll)
         gpu_frame.grid(row=2, column=0, sticky="ew", pady=(0, 6))
         gpu_frame.grid_columnconfigure(1, weight=1)
 
@@ -953,17 +1187,33 @@ class DashKotlinApp(ctk.CTk):
 
         vram_row = ctk.CTkFrame(gpu_frame, fg_color="transparent")
         vram_row.grid(row=3, column=0, columnspan=3, padx=12, pady=(0, 8), sticky="ew")
-        ctk.CTkLabel(vram_row, text="VRAM Использовано:", font=ctk.CTkFont(size=12)).pack(side="left")
+        ctk.CTkLabel(vram_row, text=self._t("vram_used_label"), font=ctk.CTkFont(size=12)).pack(side="left")
         self.vram_lbl = ctk.CTkLabel(vram_row, text="— / — MB", font=ctk.CTkFont(family="Consolas", size=13))
         self.vram_lbl.pack(side="left", padx=6)
 
+        # График температуры GPU (60 секунд)
+        self.gpu_spark = tk.Canvas(gpu_frame, height=36, bg="#161A23", highlightthickness=0, bd=0)
+        self.gpu_spark.grid(row=4, column=0, columnspan=3, padx=12, pady=(0, 8), sticky="ew")
+
         # Quick local action buttons
-        quick_frame = ctk.CTkFrame(tab_hw, fg_color="transparent")
+        quick_frame = ctk.CTkFrame(hw_scroll, fg_color="transparent")
         quick_frame.grid(row=3, column=0, sticky="ew", pady=(10, 0))
-        ctk.CTkLabel(quick_frame, text="Локальное управление:", font=ctk.CTkFont(size=12, weight="bold")).pack(side="left", padx=4)
-        ctk.CTkButton(quick_frame, text="Заблокировать", width=120, command=lambda: power_action("lock")).pack(side="left", padx=4)
-        ctk.CTkButton(quick_frame, text="Отменить выключение", width=160, fg_color="#607D8B", hover_color="#455A64",
-                      command=lambda: power_action("cancel_shutdown")).pack(side="left", padx=4)
+        ctk.CTkLabel(quick_frame, text=self._t("local_control"), font=ctk.CTkFont(size=12, weight="bold")).pack(side="left", padx=4)
+        ctk.CTkButton(quick_frame, text=self._t("lock_btn"), width=120, command=lambda: power_action("lock", self.lang)).pack(side="left", padx=4)
+        ctk.CTkButton(quick_frame, text=self._t("cancel_shutdown_btn"), width=160, fg_color="#607D8B", hover_color="#455A64",
+                      command=lambda: power_action("cancel_shutdown", self.lang)).pack(side="left", padx=4)
+
+        # Game / FPS Card
+        game_frame = ctk.CTkFrame(hw_scroll)
+        game_frame.grid(row=4, column=0, sticky="ew", pady=(8, 0))
+        game_frame.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(
+            game_frame, text=self._t("game_card_title"), font=ctk.CTkFont(size=14, weight="bold"), text_color="#80CBC4"
+        ).grid(row=0, column=0, padx=12, pady=6, sticky="w")
+        self.game_info_lbl = ctk.CTkLabel(game_frame, text=self._t("game_not_running"), font=ctk.CTkFont(size=13))
+        self.game_info_lbl.grid(row=0, column=1, padx=4, sticky="w")
+        self.fps_spark = tk.Canvas(game_frame, height=36, bg="#161A23", highlightthickness=0, bd=0)
+        self.fps_spark.grid(row=1, column=0, columnspan=2, padx=12, pady=(2, 8), sticky="ew")
 
         # ── Log Tab ──
         self.log_text = ctk.CTkTextbox(
@@ -978,35 +1228,96 @@ class DashKotlinApp(ctk.CTk):
         help_box = ctk.CTkFrame(tab_help, fg_color="transparent")
         help_box.pack(fill="both", expand=True, padx=16, pady=16)
 
-        help_text = (
-            "DashKotlin Server v2.1\n\n"
-            "• Порт WebSocket: 5069\n"
-            f"• MAC-адрес (Wake-on-LAN): {get_mac_address()}\n\n"
-            "• Возможности:\n"
-            "   - Физическая память ОЗУ (без учета файла подкачки)\n"
-            "   - Детализация по ядрам/потокам CPU (частота, температура, нагрузка)\n"
-            "   - Сенсоры GPU (Core, Hotspot, VRAM Temp, Load, VRAM)\n"
-            "   - Диспетчер задач (просмотр активных процессов и завершение задач)\n"
-            "   - Удаленный терминал CMD и PowerShell с телефона\n"
-            "   - Управление питанием ПК (Win+L замок, рестарт, выключение)\n"
-            "   - Поддержка включения ПК по сети (Wake-on-LAN)\n\n"
-            "Запущено от Администратора: автоматически собирает все низкоуровневые сенсоры."
+        help_text = self._t("about_text").format(version=VERSION)
+        self.about_lbl = ctk.CTkLabel(
+            help_box,
+            text=help_text,
+            justify="left",
+            wraplength=680,
+            font=ctk.CTkFont(size=13),
         )
-        ctk.CTkLabel(help_box, text=help_text, justify="left", font=ctk.CTkFont(size=13)).pack(anchor="w")
+        self.about_lbl.pack(anchor="w")
+
+        github_lbl = ctk.CTkLabel(
+            help_box,
+            text="GitHub: https://github.com/blvckjxck",
+            justify="left",
+            wraplength=680,
+            font=ctk.CTkFont(size=13, underline=True),
+            text_color="#4FC3F7",
+            cursor="hand2",
+        )
+        github_lbl.pack(anchor="w", pady=(6, 0))
+        github_lbl.bind("<Button-1>", lambda _e: webbrowser.open("https://github.com/blvckjxck"))
+
+        self.about_note_lbl = ctk.CTkLabel(
+            help_box,
+            text=self._t("about_admin_note"),
+            justify="left",
+            wraplength=680,
+            font=ctk.CTkFont(size=12),
+            text_color="gray",
+        )
+        self.about_note_lbl.pack(anchor="w", pady=(10, 0))
+
+        # Длинный текст в CTkLabel сам не переносится: без wraplength строки
+        # уезжают за края окна. Подгоняем ширину переноса под размер вкладки.
+        # Событие приходит на внутренний canvas фрейма, поэтому не проверяем
+        # event.widget, а просто берём его ширину.
+        def _wrap_about(event):
+            if event.width > 40:
+                width = event.width - 8
+                self.about_lbl.configure(wraplength=width)
+                github_lbl.configure(wraplength=width)
+                self.about_note_lbl.configure(wraplength=width)
+
+        help_box.bind("<Configure>", _wrap_about)
 
         # ── Footer ──
         footer = ctk.CTkFrame(self, fg_color="transparent", height=28)
         footer.grid(row=3, column=0, sticky="ew", padx=16, pady=(0, 8))
-        admin_text = "✓ Запущено от Администратора" if is_admin() else "⚠ Нет прав Администратора (датчики могут быть ограничены)"
+        admin_text = self._t("admin_ok") if is_admin() else self._t("admin_no")
         admin_color = "#4CAF50" if is_admin() else "#FF9800"
         ctk.CTkLabel(footer, text=admin_text, text_color=admin_color, font=ctk.CTkFont(size=11)).pack(side="left")
         ctk.CTkLabel(footer, text=f"Python {sys.version.split()[0]}", font=ctk.CTkFont(size=11), text_color="gray").pack(side="right")
 
     # ── Logging ──
 
+    def _on_language_change(self, value: str):
+        global _LANG
+        lang = "ru" if value == "Русский" else "en"
+        if lang == self.lang:
+            return
+        self.lang = lang
+        _LANG = lang
+        _save_language(lang)
+        self._rebuild_ui()
+
+    def _rebuild_ui(self):
+        """Перестроить окно на новом языке, сохранив состояние сервера и журнал."""
+        was_running = self.server_running
+        log_lines = list(self._log_lines)
+        for child in self.winfo_children():
+            child.destroy()
+        self._build_ui()
+        if was_running:
+            self.start_btn.configure(state="disabled")
+            self.stop_btn.configure(state="normal")
+            self.status_label.configure(text=self._t("status_running"), text_color="#4CAF50")
+        self._update_clients_ui()
+        if log_lines:
+            self.log_text.configure(state="normal")
+            for line in log_lines:
+                self.log_text.insert("end", line)
+            self.log_text.see("end")
+            self.log_text.configure(state="disabled")
+
     def _log(self, text: str):
         ts = datetime.now().strftime("%H:%M:%S")
         line = f"[{ts}] {text}\n"
+        self._log_lines.append(line)
+        if len(self._log_lines) > 1000:
+            self._log_lines.pop(0)
 
         def _do():
             self.log_text.configure(state="normal")
@@ -1031,11 +1342,12 @@ class DashKotlinApp(ctk.CTk):
                 gpu_n = data['gpu'].get('name') or "GPU"
                 self._log(f"CPU: {cpu_n}")
                 self._log(f"GPU: {gpu_n}")
-            self._log(f"MAC для Wake-on-LAN: {get_mac_address()}")
-            self._log("Датчики LibreHardwareMonitor инициализированы ✓")
+                self._update_hw_ui(data)
+            self._log(self._t("log_mac_wol").format(mac=get_mac_address()))
+            self._log(self._t("log_sensors_ok"))
         except Exception as e:
             self.monitor_ok = False
-            self._log(f"ОШИБКА инициализации датчиков: {e}")
+            self._log(self._t("log_sensors_error").format(error=e))
 
     # ── Server Start/Stop ──
 
@@ -1045,10 +1357,10 @@ class DashKotlinApp(ctk.CTk):
         self.server_running = True
         self.start_btn.configure(state="disabled")
         self.stop_btn.configure(state="normal")
-        self.status_label.configure(text="● Запущен", text_color="#4CAF50")
+        self.status_label.configure(text=self._t("status_running"), text_color="#4CAF50")
 
         ip = get_local_ip()
-        self._log(f"WebSocket сервер запущен на ws://{ip}:{PORT}")
+        self._log(self._t("server_started_log").format(ip=ip, port=PORT))
 
         t = threading.Thread(target=self._server_thread, daemon=True)
         t.start()
@@ -1061,8 +1373,8 @@ class DashKotlinApp(ctk.CTk):
             self.loop.call_soon_threadsafe(self.loop.stop)
         self.start_btn.configure(state="normal")
         self.stop_btn.configure(state="disabled")
-        self.status_label.configure(text="● Остановлен", text_color="#F44336")
-        self._log("Сервер остановлен")
+        self.status_label.configure(text=self._t("status_stopped"), text_color="#F44336")
+        self._log(self._t("server_stopped_log"))
 
     def _server_thread(self):
         self.loop = asyncio.new_event_loop()
@@ -1070,7 +1382,7 @@ class DashKotlinApp(ctk.CTk):
         try:
             self.loop.run_until_complete(self._run_ws())
         except Exception as e:
-            self._log(f"Сбой цикла сервера: {e}")
+            self._log(self._t("loop_error_log").format(error=e))
         finally:
             self.loop.close()
             self.loop = None
@@ -1089,9 +1401,9 @@ class DashKotlinApp(ctk.CTk):
 
     async def _ws_handler(self, ws):
         remote = ws.remote_address
-        addr = f"{remote[0]}:{remote[1]}" if remote else "клиент"
+        addr = f"{remote[0]}:{remote[1]}" if remote else self._t("client_word")
         self.clients.add(ws)
-        self._log(f"Подключился: {addr}")
+        self._log(self._t("client_connected").format(addr=addr))
         self.after(0, self._update_clients_ui)
 
         try:
@@ -1107,10 +1419,10 @@ class DashKotlinApp(ctk.CTk):
         except websockets.exceptions.ConnectionClosed:
             pass
         except Exception as e:
-            self._log(f"Ошибка соединения {addr}: {e}")
+            self._log(self._t("conn_error_log").format(addr=addr, error=e))
         finally:
             self.clients.discard(ws)
-            self._log(f"Отключился: {addr}")
+            self._log(self._t("client_disconnected").format(addr=addr))
             self.after(0, self._update_clients_ui)
 
     async def _handle_client_message(self, ws, raw: str, addr: str):
@@ -1120,20 +1432,21 @@ class DashKotlinApp(ctk.CTk):
             return
 
         msg_type = msg.get("type", "")
+        lang = msg.get("lang") if msg.get("lang") in STRINGS else self.lang
 
         if msg_type == "exec":
             shell = msg.get("shell", "cmd")
             command = msg.get("command", "")
-            self._log(f"Команда [{shell}] от {addr}: {command[:80]}")
+            self._log(self._t("exec_log").format(shell=shell, addr=addr, cmd=command[:80]))
             loop = asyncio.get_running_loop()
-            result = await loop.run_in_executor(None, execute_command, shell, command)
+            result = await loop.run_in_executor(None, execute_command, shell, command, 30, lang)
             response = json.dumps({"type": "exec_result", **result})
             await ws.send(response)
 
         elif msg_type == "power":
             action = msg.get("action", "")
-            self._log(f"Питание [{action}] от {addr}")
-            result = power_action(action)
+            self._log(self._t("power_log").format(action=action, addr=addr))
+            result = power_action(action, lang)
             response = json.dumps({"type": "power_result", **result})
             await ws.send(response)
 
@@ -1150,18 +1463,21 @@ class DashKotlinApp(ctk.CTk):
 
         elif msg_type == "kill_process":
             pid = msg.get("pid")
-            self._log(f"Завершение процесса PID={pid} от {addr}")
+            self._log(self._t("kill_log").format(pid=pid, addr=addr))
             loop = asyncio.get_running_loop()
-            result = await loop.run_in_executor(None, kill_process_by_pid, pid)
+            result = await loop.run_in_executor(None, kill_process_by_pid, pid, lang)
             response = json.dumps({"type": "kill_process_result", **result})
             await ws.send(response)
 
     async def _broadcast_loop(self):
+        # Телеметрия опрашивается всегда, даже без подключённых клиентов:
+        # окно сервера показывает те же данные, что и приложение на телефоне.
+        # Клиентам рассылаем только если они есть.
         while self.server_running:
-            if self.clients:
-                try:
-                    data = read_telemetry()
-                    if data:
+            try:
+                data = read_telemetry()
+                if data:
+                    if self.clients:
                         msg = json.dumps({"type": "telemetry", "data": data})
                         dead = []
                         for ws in list(self.clients):
@@ -1172,20 +1488,56 @@ class DashKotlinApp(ctk.CTk):
                         for ws in dead:
                             self.clients.discard(ws)
 
-                        self.after(0, lambda d=data: self._update_hw_ui(d))
-                except Exception as e:
-                    self._log(f"Ошибка опроса датчиков: {e}")
+                    self.after(0, lambda d=data: self._update_hw_ui(d))
+            except Exception as e:
+                self._log(self._t("sensor_poll_error").format(error=e))
             await asyncio.sleep(1)
 
     # ── GUI Updates ──
 
     def _update_clients_ui(self):
-        self.clients_label.configure(text=f"Клиентов: {len(self.clients)}")
+        self.clients_label.configure(text=self._t("clients").format(len(self.clients)))
+
+    def _push_hist(self, key: str, value):
+        if value is None:
+            return
+        hist = self._hist.setdefault(key, [])
+        hist.append(float(value))
+        while len(hist) > 60:
+            hist.pop(0)
+
+    def _draw_spark(self, canvas, data, color, vmin: float, vmax: float):
+        try:
+            canvas.delete("all")
+            if len(data) < 2:
+                return
+            w = canvas.winfo_width()
+            h = canvas.winfo_height()
+            if w < 10:
+                w = 300
+            if h < 10:
+                h = 36
+            rng = max(vmax - vmin, 1.0)
+            step = w / (len(data) - 1)
+            points = []
+            for i, v in enumerate(data):
+                y = h - 3 - ((v - vmin) / rng) * (h - 6)
+                points += [i * step, max(2.0, min(h - 2.0, y))]
+            canvas.create_line(*points, fill=color, width=2)
+        except Exception:
+            pass
+
+    def _set_readonly_text(self, widget, text: str):
+        widget.configure(state="normal")
+        widget.delete("1.0", "end")
+        widget.insert("1.0", text)
+        widget.configure(state="disabled")
 
     def _update_hw_ui(self, d: dict):
         cpu = d.get("cpu", {})
         ram = d.get("ram", {})
         gpu = d.get("gpu", {})
+        game = d.get("game", {})
 
         # CPU
         if cpu.get("name"):
@@ -1201,6 +1553,27 @@ class DashKotlinApp(ctk.CTk):
         elif f:
             self.cpu_freq_lbl.configure(text=f"{f:.0f} MHz")
 
+        # Потоки CPU: средняя загрузка + детализация по каждому потоку
+        cores = cpu.get("cores") or []
+        loads = [c.get("load") for c in cores if c.get("load") is not None]
+        avg_load = (sum(loads) / len(loads)) if loads else None
+        self.cpu_load_lbl.configure(
+            text=f"{avg_load:.0f}%" if avg_load is not None else "—%",
+            text_color=_load_color(avg_load),
+        )
+        self.threads_hdr_lbl.configure(text=self._t("threads_label").format(len(cores)))
+        lines = []
+        for c in cores:
+            ct, cf, cl = c.get("temperature"), c.get("frequency"), c.get("load")
+            t_s = f"{ct:.0f}°C" if ct is not None else "—"
+            f_s = f"{cf:.0f} MHz" if cf is not None else "—"
+            l_s = f"{cl:.0f}%" if cl is not None else "—"
+            lines.append(f"{c.get('name', '')}:  {t_s:<6} {f_s:<10} {l_s}")
+        self._set_readonly_text(self.threads_text, "\n".join(lines))
+
+        self._push_hist("cpu_temp", t)
+        self._draw_spark(self.cpu_spark, self._hist["cpu_temp"], _temp_color(t), 20, 100)
+
         # Physical RAM
         u = ram.get("usedGb")
         total = ram.get("totalGb")
@@ -1208,6 +1581,8 @@ class DashKotlinApp(ctk.CTk):
         self.ram_lbl.configure(text=f"{u or 0:.1f} / {total or 0:.1f} GB")
         self.ram_pct_lbl.configure(text=f"{p or 0:.0f}%", text_color=_load_color(p))
         self.ram_bar.set((p or 0) / 100)
+        self._push_hist("ram_pct", p)
+        self._draw_spark(self.ram_spark, self._hist["ram_pct"], _load_color(p), 0, 100)
 
         # GPU
         if gpu.get("name"):
@@ -1226,6 +1601,33 @@ class DashKotlinApp(ctk.CTk):
         vu = gpu.get("vramUsedMb")
         vt = gpu.get("vramTotalMb")
         self.vram_lbl.configure(text=f"{vu or 0:.0f} / {vt or 0:.0f} MB")
+        self._push_hist("gpu_temp", gt)
+        self._draw_spark(self.gpu_spark, self._hist["gpu_temp"], _temp_color(gt), 20, 100)
+
+        # Игра / FPS
+        fps = None
+        if game.get("active"):
+            fps = game.get("fps")
+            ft = game.get("frametimeMs")
+            l1 = game.get("fps1PercentLow")
+            l01 = game.get("fps01PercentLow")
+            name = game.get("name") or game.get("process") or "FPS"
+            parts = [
+                name,
+                f"FPS: {fps:.0f}" if fps is not None else "FPS: —",
+                f"{ft:.1f} ms" if ft is not None else "— ms",
+                f"1% Low: {l1:.0f}" if l1 is not None else "1% Low: —",
+                f"0.1% Low: {l01:.0f}" if l01 is not None else "0.1% Low: —",
+            ]
+            self.game_info_lbl.configure(text="   •   ".join(parts), text_color="#81C784")
+        else:
+            self.game_info_lbl.configure(text=self._t("game_not_running"), text_color="gray")
+        self._push_hist("fps", fps)
+        hist = self._hist["fps"]
+        self._draw_spark(
+            self.fps_spark, hist, "#66BB6A", 0,
+            max(60.0, max(hist) * 1.15 if hist else 60.0),
+        )
 
     def _on_close(self):
         self.server_running = False

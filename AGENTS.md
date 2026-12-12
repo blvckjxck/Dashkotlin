@@ -17,7 +17,8 @@ DashKotlin состоит из двух независимых частей:
 ```
 Dashkotlin/
 ├── AGENTS.md                          # Данное руководство для агентов
-├── README.md                          # Пользовательская документация
+├── README.md                          # Пользовательская документация (EN)
+├── README.ru.md                       # Та же документация (RU)
 ├── LICENSE                            # Лицензия MIT
 ├── icon.ico                           # Иконка приложения (общая для сервера и Android)
 ├── make_release.bat                   # Сборка файлов релиза (MSI + APK)
@@ -60,7 +61,7 @@ Dashkotlin/
     ├── lib/                           # Библиотеки LibreHardwareMonitorLib.dll, HidSharp.dll
     └── dist/
         ├── DashKotlinServer.exe       # Скомпилированный автономный EXE
-        └── DashKotlinServer-2.0.0-x64.msi  # Собранный установщик
+        └── DashKotlinServer-2.2.0-x64.msi  # Собранный установщик
 ```
 
 ---
@@ -181,6 +182,10 @@ Dashkotlin/
    * Функция `normalizeUrl` в `WebSocketClient` удаляет префиксы `http://`, `https://`, `ws://`, `wss://`, концевые слеши и пробелы.
    * Если пользователь ввел IP без порта (например, `192.168.1.50`), автоматически подставляется порт по умолчанию `:5069`.
 
+6. **Язык интерфейса (RU/EN)**:
+   * Android: все строки — в `data/AppStrings.kt` (data class, компилятор требует русскую и английскую версии каждого поля), доступ в Compose через `LocalAppStrings.current`. Выбор хранится в DataStore (`ui_language`), по умолчанию — язык системы. Дефолтные названия вкладок/макетов в `TabConfig.kt` исторически хранятся по-русски; в UI показывайте их через `titleFor`/`displayTitle`/`labelFor`.
+   * Сервер (`server.py`): словарь `STRINGS` (ключи ru/en должны совпадать), выбор хранится в `%APPDATA%\DashKotlin\config.json`. Клиент может прислать необязательное поле `"lang"` (`"ru"`/`"en"`) в запросах `exec`/`power`/`get_processes`/`kill_process` — тогда ответы о питании и процессах придут на языке клиента, иначе — на языке интерфейса сервера.
+
 ---
 
 ## 🛠️ Сборка и проверка
@@ -220,7 +225,7 @@ server\build_msi.bat
 
 Для подготовки файлов релиза (MSI + APK) в папку `release\`:
 ```powershell
-make_release.bat -Version 2.0.0
+make_release.bat -Version 2.2.0
 ```
 
 ---

@@ -3,6 +3,9 @@ package com.dashkotlin.ui.screens
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.WindowManager
@@ -18,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,9 +31,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import com.dashkotlin.ui.theme.MonoFontFamily
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -84,10 +90,13 @@ fun MainScreen(viewModel: TelemetryViewModel) {
     var showManagePcDialog by remember { mutableStateOf<String?>(null) }
     var showPcSelectorDialog by remember { mutableStateOf(false) }
     var showTabEditorDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
     var dashboardMode by remember { mutableStateOf(false) }
     var suppressedAutoDeskInLandscape by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val s = LocalAppStrings.current
 
     val context = LocalContext.current
     val view = LocalView.current
@@ -212,6 +221,8 @@ fun MainScreen(viewModel: TelemetryViewModel) {
                 onToggleDashboard = { dashboardMode = !dashboardMode },
                 onEnterDeskMode = { viewModel.setDeskMode(true) },
                 onOpenTabEditor = { showTabEditorDialog = true },
+                onOpenLanguage = { showLanguageDialog = true },
+                onOpenAbout = { showAboutDialog = true },
                 onManageCurrentPc = { currentProfile?.let { showManagePcDialog = it.id } },
                 onConnectCurrent = {
                     currentProfile?.let { viewModel.connectPc(it.id) }
@@ -231,7 +242,7 @@ fun MainScreen(viewModel: TelemetryViewModel) {
                             icon = { Icon(tab.icon.toImageVector(), contentDescription = null) },
                             label = {
                                 Text(
-                                    text = tab.title,
+                                    text = tab.displayTitle(s.language),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -328,7 +339,7 @@ fun MainScreen(viewModel: TelemetryViewModel) {
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = "В сети",
+                                        text = s.online,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color(0xFF4CAF50),
                                         fontWeight = FontWeight.Medium
@@ -369,6 +380,21 @@ fun MainScreen(viewModel: TelemetryViewModel) {
     }
 
     // Dialogs
+    if (showAboutDialog) {
+        AboutDialog(onDismiss = { showAboutDialog = false })
+    }
+
+    if (showLanguageDialog) {
+        LanguageDialog(
+            currentLanguage = s.language,
+            onDismiss = { showLanguageDialog = false },
+            onSelect = { language ->
+                viewModel.setUiLanguage(language)
+                showLanguageDialog = false
+            }
+        )
+    }
+
     if (showTabEditorDialog) {
         TabEditorDialog(
             initialTabs = tabConfigs,
@@ -461,11 +487,14 @@ private fun PcTopBar(
     onToggleDashboard: () -> Unit,
     onEnterDeskMode: () -> Unit,
     onOpenTabEditor: () -> Unit,
+    onOpenLanguage: () -> Unit,
+    onOpenAbout: () -> Unit,
     onManageCurrentPc: () -> Unit,
     onConnectCurrent: () -> Unit,
     onDisconnectCurrent: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val s = LocalAppStrings.current
 
     TopAppBar(
         title = {
@@ -489,7 +518,7 @@ private fun PcTopBar(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Дашборд (${profiles.size} ПК)",
+                                text = s.fmt(s.dashboardCount, profiles.size),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -540,7 +569,7 @@ private fun PcTopBar(
                         Spacer(Modifier.width(4.dp))
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = "Выбрать ПК",
+                            contentDescription = s.selectPc,
                             modifier = Modifier.size(20.dp),
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
@@ -562,7 +591,7 @@ private fun PcTopBar(
                             IconButton(onClick = onDisconnectCurrent) {
                                 Icon(
                                     imageVector = Icons.Default.LinkOff,
-                                    contentDescription = "Отключить",
+                                    contentDescription = s.disconnect,
                                     tint = MaterialTheme.colorScheme.error
                                 )
                             }
@@ -583,7 +612,7 @@ private fun PcTopBar(
                             IconButton(onClick = onConnectCurrent) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Подключить",
+                                    contentDescription = s.connect,
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -594,7 +623,7 @@ private fun PcTopBar(
                 IconButton(onClick = onEnterDeskMode) {
                     Icon(
                         imageVector = Icons.Default.DesktopWindows,
-                        contentDescription = "Настольный режим",
+                        contentDescription = s.deskMode,
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -602,7 +631,7 @@ private fun PcTopBar(
                 IconButton(onClick = onOpenTabEditor) {
                     Icon(
                         imageVector = Icons.Default.Tune,
-                        contentDescription = "Редактировать вкладки"
+                        contentDescription = s.editTabs
                     )
                 }
 
@@ -610,7 +639,7 @@ private fun PcTopBar(
                     IconButton(onClick = { menuExpanded = true }) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Меню"
+                            contentDescription = s.menu
                         )
                     }
                     DropdownMenu(
@@ -618,7 +647,7 @@ private fun PcTopBar(
                         onDismissRequest = { menuExpanded = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Настольный режим (горизонт.)") },
+                            text = { Text(s.deskModeLandscape) },
                             leadingIcon = { Icon(Icons.Default.DesktopWindows, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
@@ -626,7 +655,7 @@ private fun PcTopBar(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Редактировать вкладки") },
+                            text = { Text(s.editTabs) },
                             leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
@@ -635,7 +664,7 @@ private fun PcTopBar(
                         )
                         if (profiles.size > 1) {
                             DropdownMenuItem(
-                                text = { Text(if (dashboardMode) "Обычный режим" else "Дашборд (все ПК)") },
+                                text = { Text(if (dashboardMode) s.normalMode else s.dashboardAll) },
                                 leadingIcon = {
                                     Icon(
                                         if (dashboardMode) Icons.Default.ViewAgenda else Icons.Default.Dashboard,
@@ -650,7 +679,7 @@ private fun PcTopBar(
                         }
                         if (currentProfile != null) {
                             DropdownMenuItem(
-                                text = { Text("Настройки ПК") },
+                                text = { Text(s.pcSettings) },
                                 leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
                                 onClick = {
                                     menuExpanded = false
@@ -660,7 +689,23 @@ private fun PcTopBar(
                         }
                         HorizontalDivider()
                         DropdownMenuItem(
-                            text = { Text("Добавить ПК") },
+                            text = { Text("${s.languageLabel}: ${s.language.nativeName}") },
+                            leadingIcon = { Icon(Icons.Default.Language, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onOpenLanguage()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(s.aboutTitle) },
+                            leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onOpenAbout()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(s.addPc) },
                             leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
@@ -670,10 +715,22 @@ private fun PcTopBar(
                     }
                 }
             } else {
+                IconButton(onClick = onOpenAbout) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = s.aboutTitle
+                    )
+                }
+                IconButton(onClick = onOpenLanguage) {
+                    Icon(
+                        imageVector = Icons.Default.Language,
+                        contentDescription = s.languageLabel
+                    )
+                }
                 IconButton(onClick = onAddPc) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = "Добавить ПК"
+                        contentDescription = s.addPc
                     )
                 }
             }
@@ -698,11 +755,12 @@ private fun PcSelectorDialog(
     onAddPc: () -> Unit,
     onManagePc: (String) -> Unit
 ) {
+    val s = LocalAppStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                "Компьютеры (${profiles.size})",
+                s.fmt(s.computersCount, profiles.size),
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleLarge
             )
@@ -789,7 +847,7 @@ private fun PcSelectorDialog(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Settings,
-                                        contentDescription = "Настройки",
+                                        contentDescription = s.settings,
                                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -797,7 +855,7 @@ private fun PcSelectorDialog(
                                 if (isSelected) {
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Выбран",
+                                        contentDescription = s.selected,
                                         tint = pcColor,
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -828,7 +886,7 @@ private fun PcSelectorDialog(
                             )
                             Spacer(Modifier.width(12.dp))
                             Text(
-                                text = "Дашборд (все ПК одновременно)",
+                                text = s.dashboardAllAtOnce,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -841,12 +899,12 @@ private fun PcSelectorDialog(
             Button(onClick = onAddPc) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Добавить ПК")
+                Text(s.addPc)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Закрыть")
+                Text(s.close)
             }
         }
     )
@@ -856,6 +914,7 @@ private fun PcSelectorDialog(
 
 @Composable
 private fun EmptyPcListScreen(onAddPc: () -> Unit) {
+    val s = LocalAppStrings.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -873,12 +932,12 @@ private fun EmptyPcListScreen(onAddPc: () -> Unit) {
                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
             )
             Text(
-                text = "Нет добавленных ПК",
+                text = s.noPcsTitle,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Добавьте ваш компьютер, чтобы следить за температурой, нагрузкой и управлять им удаленно.",
+                text = s.noPcsSubtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -889,7 +948,7 @@ private fun EmptyPcListScreen(onAddPc: () -> Unit) {
             ) {
                 Icon(Icons.Default.Add, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Добавить компьютер")
+                Text(s.addComputer)
             }
         }
     }
@@ -908,6 +967,7 @@ private fun EmptyConnectionScreen(
     onManagePc: () -> Unit,
     onDismissError: () -> Unit
 ) {
+    val s = LocalAppStrings.current
     val pcColor = profile?.let { Color(it.accentColor) } ?: MaterialTheme.colorScheme.primary
 
     Box(
@@ -937,14 +997,14 @@ private fun EmptyConnectionScreen(
             }
 
             Text(
-                text = profile?.name ?: "Компьютер не выбран",
+                text = profile?.name ?: s.noPcSelected,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = pcColor
             )
 
             Text(
-                text = profile?.let { "IP-адрес: ${it.shortIp}" } ?: "",
+                text = profile?.let { s.fmt(s.ipAddressValue, it.shortIp) } ?: "",
                 style = MaterialTheme.typography.bodyMedium,
                 fontFamily = MonoFontFamily,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
@@ -966,7 +1026,7 @@ private fun EmptyConnectionScreen(
                         CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            text = "Подключение к серверу...",
+                            text = s.connectingToServer,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
@@ -976,7 +1036,7 @@ private fun EmptyConnectionScreen(
                     onClick = onDisconnect,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Отмена")
+                    Text(s.cancel)
                 }
             } else {
                 // Error card if any
@@ -998,7 +1058,7 @@ private fun EmptyConnectionScreen(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "Ошибка подключения",
+                                    text = s.connectionErrorTitle,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.error,
                                     style = MaterialTheme.typography.titleSmall
@@ -1012,7 +1072,7 @@ private fun EmptyConnectionScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "Убедитесь, что DashKotlinServer запущен на ПК и оба устройства подключены к одной локальной сети (Wi-Fi).",
+                                text = s.connectionErrorHint,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                             )
@@ -1031,7 +1091,7 @@ private fun EmptyConnectionScreen(
                     ) {
                         Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Подключить")
+                        Text(s.connect)
                     }
 
                     FilledTonalButton(
@@ -1047,7 +1107,7 @@ private fun EmptyConnectionScreen(
                 TextButton(onClick = onManagePc) {
                     Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Настройки компьютера")
+                    Text(s.pcSettingsFull)
                 }
             }
         }
@@ -1064,6 +1124,7 @@ private fun DashboardView(
     onOpenPc: (String) -> Unit,
     onManagePc: (String) -> Unit
 ) {
+    val s = LocalAppStrings.current
     val onlineCount = profiles.count { pcConnections[it.id]?.isConnected == true }
 
     Column(
@@ -1080,12 +1141,12 @@ private fun DashboardView(
         ) {
             Column {
                 Text(
-                    text = "Дашборд компьютеров",
+                    text = s.dashboardTitle,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "В сети: $onlineCount из ${profiles.size}",
+                    text = s.fmt(s.onlineCount, onlineCount, profiles.size),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
@@ -1173,9 +1234,9 @@ private fun DashboardView(
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = when {
-                                        isConnected -> "В сети"
-                                        isConnecting -> "Подключение"
-                                        else -> "Не в сети"
+                                        isConnected -> s.online
+                                        isConnecting -> s.connecting
+                                        else -> s.offline
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = when {
@@ -1318,7 +1379,7 @@ private fun DashboardView(
                             ) {
                                 Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Открыть")
+                                Text(s.openPc)
                             }
                             OutlinedButton(
                                 onClick = { viewModel.disconnectPc(profile.id) }
@@ -1337,10 +1398,10 @@ private fun DashboardView(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                 Spacer(Modifier.width(8.dp))
-                                Text("Идет подключение...", style = MaterialTheme.typography.bodySmall)
+                                Text(s.connectingEllipsis, style = MaterialTheme.typography.bodySmall)
                             }
                             TextButton(onClick = { viewModel.disconnectPc(profile.id) }) {
-                                Text("Отмена")
+                                Text(s.cancel)
                             }
                         }
                     } else {
@@ -1354,7 +1415,7 @@ private fun DashboardView(
                             ) {
                                 Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Подключить")
+                                Text(s.connect)
                             }
                             FilledTonalButton(
                                 onClick = { viewModel.sendWakeOnLan(profile.id) }
@@ -1364,7 +1425,7 @@ private fun DashboardView(
                                 Text("WoL")
                             }
                             IconButton(onClick = { onManagePc(profile.id) }) {
-                                Icon(Icons.Default.Settings, contentDescription = "Настройки")
+                                Icon(Icons.Default.Settings, contentDescription = s.settings)
                             }
                         }
                     }
@@ -1384,6 +1445,7 @@ private fun AddPcDialog(
     var name by remember { mutableStateOf("") }
     var ip by remember { mutableStateOf("") }
     var mac by remember { mutableStateOf("") }
+    val s = LocalAppStrings.current
     var selectedIcon by remember { mutableStateOf(PcIcon.COMPUTER) }
     var selectedColor by remember { mutableStateOf(PcIcon.avoidColors[0]) }
 
@@ -1397,7 +1459,7 @@ private fun AddPcDialog(
                 modifier = Modifier.size(32.dp)
             )
         },
-        title = { Text("Добавить новый ПК") },
+        title = { Text(s.addNewPcTitle) },
         text = {
             Column(
                 modifier = Modifier
@@ -1408,8 +1470,8 @@ private fun AddPcDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Имя ПК") },
-                    placeholder = { Text("Домашний ПК") },
+                    label = { Text(s.pcNameLabel) },
+                    placeholder = { Text(s.homePcPlaceholder) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1417,9 +1479,9 @@ private fun AddPcDialog(
                 OutlinedTextField(
                     value = ip,
                     onValueChange = { ip = it },
-                    label = { Text("IP-адрес компьютера") },
+                    label = { Text(s.pcIpLabel) },
                     placeholder = { Text("192.168.1.100") },
-                    supportingText = { Text("Порт 5069 подставляется автоматически") },
+                    supportingText = { Text(s.portAutoHint) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Text,
@@ -1431,15 +1493,15 @@ private fun AddPcDialog(
                 OutlinedTextField(
                     value = mac,
                     onValueChange = { mac = it },
-                    label = { Text("MAC-адрес (для Wake-on-LAN)") },
-                    placeholder = { Text("Необязательно (определится сам)") },
+                    label = { Text(s.macOptionalLabel) },
+                    placeholder = { Text(s.macOptionalPlaceholder) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 // Icon Picker
                 Text(
-                    text = "Иконка",
+                    text = s.iconLabel,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
@@ -1470,7 +1532,7 @@ private fun AddPcDialog(
 
                 // Color Picker
                 Text(
-                    text = "Цвет профиля",
+                    text = s.profileColorLabel,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
@@ -1513,12 +1575,12 @@ private fun AddPcDialog(
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Добавить и подключить")
+                Text(s.addAndConnect)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Отмена")
+                Text(s.cancel)
             }
         }
     )
@@ -1539,6 +1601,7 @@ private fun ManagePcDialog(
     var editName by remember { mutableStateOf(profile.name) }
     var editIp by remember { mutableStateOf(profile.ip) }
     var editMac by remember { mutableStateOf(profile.macAddress) }
+    val s = LocalAppStrings.current
     var editIcon by remember { mutableStateOf(profile.icon) }
     var editColor by remember { mutableStateOf(profile.accentColor) }
     var showRemoveConfirm by remember { mutableStateOf(false) }
@@ -1547,8 +1610,8 @@ private fun ManagePcDialog(
         AlertDialog(
             onDismissRequest = { showRemoveConfirm = false },
             icon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Удалить компьютер?") },
-            text = { Text("Вы уверены, что хотите удалить «${profile.name}»? Все сохраненные настройки будут стерты.") },
+            title = { Text(s.deletePcTitle) },
+            text = { Text(s.fmt(s.deletePcText, profile.name)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1557,12 +1620,12 @@ private fun ManagePcDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Удалить")
+                    Text(s.delete)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showRemoveConfirm = false }) {
-                    Text("Отмена")
+                    Text(s.cancel)
                 }
             }
         )
@@ -1578,7 +1641,7 @@ private fun ManagePcDialog(
                 modifier = Modifier.size(32.dp)
             )
         },
-        title = { Text("Настройки ПК") },
+        title = { Text(s.pcSettings) },
         text = {
             Column(
                 modifier = Modifier
@@ -1589,7 +1652,7 @@ private fun ManagePcDialog(
                 OutlinedTextField(
                     value = editName,
                     onValueChange = { editName = it },
-                    label = { Text("Имя ПК") },
+                    label = { Text(s.pcNameLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1597,7 +1660,7 @@ private fun ManagePcDialog(
                 OutlinedTextField(
                     value = editIp,
                     onValueChange = { editIp = it },
-                    label = { Text("IP-адрес") },
+                    label = { Text(s.ipAddressLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1605,7 +1668,7 @@ private fun ManagePcDialog(
                 OutlinedTextField(
                     value = editMac,
                     onValueChange = { editMac = it },
-                    label = { Text("MAC-адрес") },
+                    label = { Text(s.macAddressLabel) },
                     placeholder = { Text("AA:BB:CC:DD:EE:FF") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -1613,7 +1676,7 @@ private fun ManagePcDialog(
 
                 // Icon Picker
                 Text(
-                    text = "Иконка",
+                    text = s.iconLabel,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
@@ -1644,7 +1707,7 @@ private fun ManagePcDialog(
 
                 // Color Picker
                 Text(
-                    text = "Цвет",
+                    text = s.colorLabel,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
@@ -1688,7 +1751,7 @@ private fun ManagePcDialog(
                     ) {
                         Icon(Icons.Default.SettingsPower, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Wake-on-LAN", fontSize = 12.sp)
+                        Text(s.wakeOnLan, fontSize = 12.sp)
                     }
 
                     Button(
@@ -1697,7 +1760,7 @@ private fun ManagePcDialog(
                         colors = if (isConnected) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                         else ButtonDefaults.buttonColors()
                     ) {
-                        Text(if (isConnected) "Отключить" else "Подключить", fontSize = 12.sp)
+                        Text(if (isConnected) s.disconnect else s.connect, fontSize = 12.sp)
                     }
                 }
             }
@@ -1718,12 +1781,222 @@ private fun ManagePcDialog(
                     }
                 }
             ) {
-                Text("Сохранить")
+                Text(s.save)
             }
         },
         dismissButton = {
             TextButton(onClick = { showRemoveConfirm = true }) {
-                Text("Удалить ПК", color = MaterialTheme.colorScheme.error)
+                Text(s.deletePc, color = MaterialTheme.colorScheme.error)
+            }
+        }
+    )
+}
+
+// ─────────────────── About Dialog ──────────────────────────────────────
+
+private const val GITHUB_URL = "https://github.com/blvckjxck"
+private const val DISCORD_USERNAME = "@blvckjxck"
+
+@Composable
+private fun AboutDialog(onDismiss: () -> Unit) {
+    val s = LocalAppStrings.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val versionName = remember {
+        try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Info,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp)
+            )
+        },
+        title = {
+            Text(
+                s.aboutTitle,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = s.aboutDescription,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (versionName.isNotBlank()) {
+                    Text(
+                        text = s.fmt(s.aboutVersion, versionName),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                    )
+                }
+                Text(
+                    text = s.aboutContactHint,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Surface(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(DISCORD_USERNAME))
+                        Toast.makeText(context, s.discordCopied, Toast.LENGTH_SHORT).show()
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Discord",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = DISCORD_USERNAME,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                fontFamily = MonoFontFamily
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_URL)))
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Code,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "GitHub",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "github.com/blvckjxck",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                fontFamily = MonoFontFamily
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(s.close)
+            }
+        },
+        dismissButton = {}
+    )
+}
+
+// ─────────────────── Language Dialog ───────────────────────────────────
+
+@Composable
+private fun LanguageDialog(
+    currentLanguage: AppLanguage,
+    onDismiss: () -> Unit,
+    onSelect: (AppLanguage) -> Unit
+) {
+    val s = LocalAppStrings.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                s.chooseLanguage,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppLanguage.entries.forEach { language ->
+                    val chosen = language == currentLanguage
+                    Surface(
+                        onClick = { onSelect(language) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        border = if (chosen) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = chosen,
+                                onClick = { onSelect(language) }
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = language.nativeName,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium
+                            )
+                            Spacer(Modifier.weight(1f))
+                            if (chosen) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = s.selected,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(s.cancel)
             }
         }
     )
@@ -1774,6 +2047,7 @@ fun TerminalTab(
     val selectedShell by viewModel.selectedShell.collectAsState()
     val consoleHistory by viewModel.consoleHistory.collectAsState()
     val isExecuting by viewModel.isExecuting.collectAsState()
+    val s = LocalAppStrings.current
 
     var commandText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -1810,7 +2084,7 @@ fun TerminalTab(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "Выполнение на: ${pc.name} (${pc.shortIp})",
+                        text = s.fmt(s.executingOnPc, pc.name, pc.shortIp),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(pc.accentColor),
                         fontWeight = FontWeight.Medium
@@ -1838,7 +2112,7 @@ fun TerminalTab(
             }
 
             IconButton(onClick = { viewModel.clearConsole() }) {
-                Icon(Icons.Default.DeleteOutline, contentDescription = "Очистить")
+                Icon(Icons.Default.DeleteOutline, contentDescription = s.clear)
             }
         }
 
@@ -1879,7 +2153,7 @@ fun TerminalTab(
             if (consoleHistory.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        "Терминал готов к командам",
+                        s.terminalReady,
                         color = Color.Gray,
                         fontFamily = MonoFontFamily,
                         fontSize = 13.sp
@@ -1912,7 +2186,7 @@ fun TerminalTab(
                 modifier = Modifier.weight(1f),
                 placeholder = {
                     Text(
-                        if (selectedShell == "powershell") "PS > команда..." else "C:\\> команда...",
+                        if (selectedShell == "powershell") s.terminalCommandPs else s.terminalCommandCmd,
                         fontFamily = MonoFontFamily
                     )
                 },
@@ -1938,7 +2212,7 @@ fun TerminalTab(
                 if (isExecuting) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 } else {
-                    Icon(Icons.Default.PlayArrow, contentDescription = "Выполнить")
+                    Icon(Icons.Default.PlayArrow, contentDescription = s.execute)
                 }
             }
         }
@@ -1991,6 +2265,7 @@ fun PowerTab(
     viewModel: TelemetryViewModel,
     currentProfile: PcProfile? = null
 ) {
+    val s = LocalAppStrings.current
     val macAddress = currentProfile?.macAddress?.takeIf { it.isNotBlank() }
         ?: viewModel.macAddress.collectAsState().value
     var confirmAction by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -2002,8 +2277,8 @@ fun PowerTab(
         AlertDialog(
             onDismissRequest = { confirmAction = null },
             icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Подтверждение действия") },
-            text = { Text("Вы уверены, что хотите выполнить «$label» для ${currentProfile?.name ?: "компьютера"}?") },
+            title = { Text(s.confirmActionTitle) },
+            text = { Text(s.fmt(s.confirmActionText, label, currentProfile?.name ?: s.computerWord)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -2012,12 +2287,12 @@ fun PowerTab(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Выполнить")
+                    Text(s.execute)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmAction = null }) {
-                    Text("Отмена")
+                    Text(s.cancel)
                 }
             }
         )
@@ -2027,11 +2302,11 @@ fun PowerTab(
     if (showEditMacDialog) {
         AlertDialog(
             onDismissRequest = { showEditMacDialog = false },
-            title = { Text("MAC-адрес для Wake-on-LAN") },
+            title = { Text(s.editMacTitle) },
             text = {
                 Column {
                     Text(
-                        "Введите физический MAC-адрес сетевой карты ПК:",
+                        s.editMacHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.Gray
                     )
@@ -2049,12 +2324,12 @@ fun PowerTab(
                     viewModel.updateMac(editedMac)
                     showEditMacDialog = false
                 }) {
-                    Text("Сохранить")
+                    Text(s.save)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showEditMacDialog = false }) {
-                    Text("Отмена")
+                    Text(s.cancel)
                 }
             }
         )
@@ -2085,7 +2360,7 @@ fun PowerTab(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Управление питанием: ${pc.name} (${pc.shortIp})",
+                        text = s.fmt(s.powerManagingPc, pc.name, pc.shortIp),
                         style = MaterialTheme.typography.titleSmall,
                         color = Color(pc.accentColor),
                         fontWeight = FontWeight.SemiBold
@@ -2109,14 +2384,14 @@ fun PowerTab(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Wake-on-LAN", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = if (macAddress.isNotBlank()) "MAC: $macAddress" else "MAC не указан (определится при подключении)",
+                            text = if (macAddress.isNotBlank()) "MAC: $macAddress" else s.macNotSet,
                             fontFamily = MonoFontFamily,
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     IconButton(onClick = { showEditMacDialog = true }) {
-                        Icon(Icons.Default.Edit, contentDescription = "Изменить MAC", tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Default.Edit, contentDescription = s.editMacDesc, tint = MaterialTheme.colorScheme.primary)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -2126,7 +2401,7 @@ fun PowerTab(
                 ) {
                     Icon(Icons.Default.SettingsPower, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Разбудить ПК")
+                    Text(s.wakePc)
                 }
             }
         }
@@ -2143,13 +2418,13 @@ fun PowerTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Заблокировать экран", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("Мгновенная блокировка (Win + L)", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                    Text(s.lockScreenTitle, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(s.lockScreenSubtitle, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                 }
                 FilledTonalButton(onClick = { viewModel.sendPowerAction("lock") }) {
                     Icon(Icons.Default.Lock, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Блокировать")
+                    Text(s.lockButton)
                 }
             }
         }
@@ -2166,16 +2441,16 @@ fun PowerTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Перезагрузить ПК", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("Перезагрузка с 5-секундным таймером", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                    Text(s.restartPcTitle, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(s.restartPcSubtitle, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                 }
                 Button(
-                    onClick = { confirmAction = Pair("restart", "Перезагрузить ПК") },
+                    onClick = { confirmAction = Pair("restart", s.restartPcTitle) },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFA000))
                 ) {
                     Icon(Icons.Default.RestartAlt, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Рестарт")
+                    Text(s.restartButton)
                 }
             }
         }
@@ -2192,16 +2467,16 @@ fun PowerTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Выключить ПК", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("Выключение с 5-секундным таймером", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                    Text(s.shutdownPcTitle, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(s.shutdownPcSubtitle, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                 }
                 Button(
-                    onClick = { confirmAction = Pair("shutdown", "Выключить ПК") },
+                    onClick = { confirmAction = Pair("shutdown", s.shutdownPcTitle) },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF5350))
                 ) {
                     Icon(Icons.Default.PowerSettingsNew, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Выкл.")
+                    Text(s.shutdownButton)
                 }
             }
         }
@@ -2216,13 +2491,13 @@ fun PowerTab(
                 modifier = Modifier.fillMaxWidth().padding(16.dp)
             ) {
                 Text(
-                    text = "Отменить выключение / перезагрузку",
+                    text = s.cancelShutdownTitle,
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Отменяет активный таймер (shutdown /a)",
+                    text = s.cancelShutdownSubtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.Gray
                 )
@@ -2233,7 +2508,7 @@ fun PowerTab(
                 ) {
                     Icon(Icons.Default.Cancel, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Отменить таймер")
+                    Text(s.cancelTimerButton)
                 }
             }
         }

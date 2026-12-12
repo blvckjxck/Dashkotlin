@@ -9,8 +9,10 @@ class TelemetryWebSocketClient(
     private val onMessage: (String) -> Unit,
     private val onConnected: () -> Unit,
     private val onDisconnected: () -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    private val languageProvider: () -> AppLanguage = { AppLanguage.systemDefault() }
 ) {
+    private fun strings(): AppStrings = AppStrings.forLanguage(languageProvider())
     companion object {
         private val sharedClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
@@ -69,7 +71,7 @@ class TelemetryWebSocketClient(
             normalizeUrl(serverIp)
         } catch (e: Exception) {
             mainHandler.post {
-                onError("Некорректный адрес: ${e.message}")
+                onError(strings().fmt(strings().wsInvalidAddress, e.message))
                 onDisconnected()
             }
             return
@@ -81,7 +83,7 @@ class TelemetryWebSocketClient(
                 .build()
         } catch (e: Exception) {
             mainHandler.post {
-                onError("Неверный формат адреса $wsUrl: ${e.message}")
+                onError(strings().fmt(strings().wsBadUrl, wsUrl, e.message))
                 onDisconnected()
             }
             return
@@ -132,11 +134,12 @@ class TelemetryWebSocketClient(
                 mainHandler.post {
                     if (gen == currentGeneration) {
                         webSocket = null
+                        val s = strings()
                         val msg = when {
-                            t is java.net.ConnectException -> "Не удалось соединиться с сервером ($serverIp:5069)"
-                            t is java.net.SocketTimeoutException -> "Таймаут подключения ($serverIp)"
-                            t is java.net.UnknownHostException -> "Узел не найден ($serverIp)"
-                            else -> t.message ?: "Ошибка соединения"
+                            t is java.net.ConnectException -> s.fmt(s.wsConnectFailed, serverIp)
+                            t is java.net.SocketTimeoutException -> s.fmt(s.wsTimeout, serverIp)
+                            t is java.net.UnknownHostException -> s.fmt(s.wsHostNotFound, serverIp)
+                            else -> t.message ?: s.wsConnectionError
                         }
                         onError(msg)
                         onDisconnected()

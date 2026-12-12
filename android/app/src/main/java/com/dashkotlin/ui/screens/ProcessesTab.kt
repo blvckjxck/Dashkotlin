@@ -23,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dashkotlin.data.AppStrings
+import com.dashkotlin.data.LocalAppStrings
 import com.dashkotlin.data.PcProfile
 import com.dashkotlin.data.ProcessInfo
 import com.dashkotlin.data.TelemetryData
@@ -31,16 +33,24 @@ import com.dashkotlin.ui.theme.loadColor
 import com.dashkotlin.viewmodel.TelemetryViewModel
 import kotlinx.coroutines.delay
 
-private enum class ProcessFilter(val label: String) {
-    ALL("Все"),
-    APPS("Приложения"),
-    BACKGROUND("Фоновые")
+private enum class ProcessFilter {
+    ALL, APPS, BACKGROUND
 }
 
-private enum class ProcessSort(val label: String) {
-    MEMORY("Память"),
-    CPU("CPU %"),
-    NAME("Имя")
+private enum class ProcessSort {
+    MEMORY, CPU, NAME
+}
+
+private fun ProcessFilter.labelFor(s: AppStrings): String = when (this) {
+    ProcessFilter.ALL -> s.filterAll
+    ProcessFilter.APPS -> s.filterApps
+    ProcessFilter.BACKGROUND -> s.filterBackground
+}
+
+private fun ProcessSort.labelFor(s: AppStrings): String = when (this) {
+    ProcessSort.MEMORY -> s.sortMemory
+    ProcessSort.CPU -> s.sortCpu
+    ProcessSort.NAME -> s.sortName
 }
 
 private val PROTECTED_PROCESS_NAMES = setOf(
@@ -55,6 +65,7 @@ fun ProcessesTab(
     telemetry: TelemetryData,
     currentProfile: PcProfile? = null
 ) {
+    val s = LocalAppStrings.current
     val processes by viewModel.selectedProcesses.collectAsState()
     val isLoading by viewModel.isLoadingProcesses.collectAsState()
 
@@ -120,7 +131,7 @@ fun ProcessesTab(
                     tint = MaterialTheme.colorScheme.error
                 )
             },
-            title = { Text("Завершить процесс?") },
+            title = { Text(s.killProcessTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -135,7 +146,7 @@ fun ProcessesTab(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
-                                text = "Процесс: ${proc.name}",
+                                text = s.fmt(s.processLabel, proc.name),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = MonoFontFamily
                             )
@@ -149,13 +160,13 @@ fun ProcessesTab(
                     }
                     if (isProtected) {
                         Text(
-                            text = "Внимание: это системный процесс или компонент сервера. Его завершение может привести к нестабильности Windows или потере соединения.",
+                            text = s.processWarningProtected,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
                     } else {
                         Text(
-                            text = "Несохраненные данные в этом приложении могут быть потеряны.",
+                            text = s.processWarningData,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                         )
@@ -170,12 +181,12 @@ fun ProcessesTab(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Завершить")
+                    Text(s.kill)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmKillProc = null }) {
-                    Text("Отмена")
+                    Text(s.cancel)
                 }
             }
         )
@@ -212,13 +223,13 @@ fun ProcessesTab(
                         }
                         Column {
                             Text(
-                                text = "Диспетчер задач",
+                                text = s.taskManagerTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             val appsCount = processes.count { it.hasWindow }
                             Text(
-                                text = "Всего: ${processes.size} • Приложений: $appsCount",
+                                text = s.fmt(s.processesCount, processes.size, appsCount),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                             )
@@ -229,7 +240,7 @@ fun ProcessesTab(
                         FilterChip(
                             selected = autoRefresh,
                             onClick = { autoRefresh = !autoRefresh },
-                            label = { Text("Авто", fontSize = 11.sp) },
+                            label = { Text(s.autoRefresh, fontSize = 11.sp) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = if (autoRefresh) Icons.Default.Sync else Icons.Default.SyncDisabled,
@@ -249,7 +260,7 @@ fun ProcessesTab(
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Обновить список"
+                                    contentDescription = s.refreshProcessesDesc
                                 )
                             }
                         }
@@ -268,7 +279,7 @@ fun ProcessesTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "ОЗУ: %.1f / %.1f GB".format(ramUsed, ramTotal),
+                            text = s.fmt(s.ramSummary, ramUsed, ramTotal),
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = MonoFontFamily,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
@@ -301,12 +312,12 @@ fun ProcessesTab(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Поиск по имени, окну или PID...") },
+            placeholder = { Text(s.searchProcessesHint) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
                     IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Default.Clear, contentDescription = "Очистить", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Clear, contentDescription = s.clear, modifier = Modifier.size(18.dp))
                     }
                 }
             },
@@ -329,7 +340,7 @@ fun ProcessesTab(
                 FilterChip(
                     selected = filter == item,
                     onClick = { filter = item },
-                    label = { Text(item.label, style = MaterialTheme.typography.labelSmall) }
+                    label = { Text(item.labelFor(s), style = MaterialTheme.typography.labelSmall) }
                 )
             }
 
@@ -352,7 +363,7 @@ fun ProcessesTab(
                             )
                         }
                     } else null,
-                    label = { Text(item.label, style = MaterialTheme.typography.labelSmall) }
+                    label = { Text(item.labelFor(s), style = MaterialTheme.typography.labelSmall) }
                 )
             }
         }
@@ -374,7 +385,7 @@ fun ProcessesTab(
                     if (isLoading) {
                         CircularProgressIndicator()
                         Text(
-                            text = "Загрузка процессов...",
+                            text = s.loadingProcesses,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
@@ -386,19 +397,19 @@ fun ProcessesTab(
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
                         )
                         Text(
-                            text = "Список процессов пуст",
+                            text = s.processesEmpty,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
                         Text(
-                            text = "Убедитесь, что запущена обновленная версия сервера DashKotlinServer.",
+                            text = s.processesEmptyHint,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
                         )
                         FilledTonalButton(onClick = { viewModel.requestProcesses(showLoader = true) }) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Запросить снова")
+                            Text(s.retryProcesses)
                         }
                     }
                 }
@@ -411,7 +422,7 @@ fun ProcessesTab(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "По запросу «$searchQuery» ничего не найдено",
+                    text = s.fmt(s.processesNotFound, searchQuery),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
@@ -440,6 +451,7 @@ private fun ProcessListItem(
     process: ProcessInfo,
     onKillClick: () -> Unit
 ) {
+    val s = LocalAppStrings.current
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (process.hasWindow) 0.55f else 0.35f),
@@ -527,7 +539,7 @@ private fun ProcessListItem(
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Завершить задачу",
+                    contentDescription = s.killTaskDesc,
                     tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
                     modifier = Modifier.size(18.dp)
                 )

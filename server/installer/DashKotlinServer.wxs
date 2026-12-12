@@ -3,17 +3,22 @@
   DashKotlin Server - установщик MSI (WiX Toolset 3.14).
 
   Сборка выполняется скриптом server\build_msi.bat (server\build_msi.ps1):
-    candle.exe -arch x64 -ext WixFirewallExtension -dVersion=2.0.0 -dExePath=... DashKotlinServer.wxs
-    light.exe  -ext WixFirewallExtension -out DashKotlinServer-2.0.0-x64.msi DashKotlinServer.wixobj
+    candle.exe -arch x64 -ext WixFirewallExtension -dVersion=2.2.0 -dExePath=... DashKotlinServer.wxs
+    light.exe  -ext WixFirewallExtension -out DashKotlinServer-2.2.0-x64.msi DashKotlinServer.wixobj
 
   Установщик:
     * копирует DashKotlinServer.exe в %ProgramFiles%\DashKotlin Server
     * создаёт ярлыки в меню «Пуск» и на рабочем столе
     * открывает порт 5069/TCP в брандмауэре Windows
-    * корректно обновляет/удаляет предыдущие версии
+    * обновляет предыдущие версии при запуске нового MSI поверх установленной:
+      более новая версия заменяет старую, пересобранная с той же версией —
+      тоже (AllowSameVersionUpgrades), а понижение версии блокируется.
+      Запущенный сервер перед обновлением/удалением завершается
+      (taskkill в CustomAction до RemoveExistingProducts), иначе его EXE
+      блокирует замену файлов.
 -->
 <?ifndef Version ?>
-  <?define Version = "2.0.0" ?>
+  <?define Version = "2.2.0" ?>
 <?endif?>
 <?ifndef ExePath ?>
   <?define ExePath = "..\dist\DashKotlinServer.exe" ?>
@@ -41,8 +46,31 @@
              Keywords="DashKotlin,Server,Monitoring"
              Manufacturer="DashKotlin" />
 
-    <!-- Автоматическое обновление: старая версия удаляется перед установкой новой -->
-    <MajorUpgrade DowngradeErrorMessage="Установлена более новая версия DashKotlin Server." />
+    <!-- Автоматическое обновление: старая версия удаляется перед установкой новой.
+         AllowSameVersionUpgrades: пересборка с той же версией (например, rebuild
+         без смены версии из build_msi.bat) заменяет установленную копию, а не
+         ставится вторым продуктом рядом. Понижение версии по-прежнему запрещено. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  Schedule="afterInstallValidate"
+                  DowngradeErrorMessage="Установлена более новая версия DashKotlin Server." />
+
+    <!-- Запущенный сервер блокирует свой EXE: без завершения процесса MSI не
+         сможет заменить/удалить файл. RemoveExistingProducts при расписании
+         afterInstallValidate выполняется сразу после InstallValidate, поэтому
+         процесс нужно завершать раньше него; util:CloseApplication для этого
+         не подходит — его действие стоит в InstallExecuteSequence на 3999,
+         уже после удаления старой версии. -->
+    <CustomAction Id="KillRunningServer"
+                  Directory="SystemFolder"
+                  ExeCommand="taskkill.exe /IM DashKotlinServer.exe /T /F"
+                  Execute="immediate"
+                  Return="ignore" />
+    <!-- Условия у CustomAction в WiX 3 нет, поэтому действие запускается всегда:
+         при свежей установке процесса нет, и taskkill просто игнорируется
+         (Return="ignore"); при обновлении и удалении оно завершает сервер. -->
+    <InstallExecuteSequence>
+      <Custom Action="KillRunningServer" Before="RemoveExistingProducts" />
+    </InstallExecuteSequence>
 
     <MediaTemplate EmbedCab="yes" />
 
@@ -61,7 +89,7 @@
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="INSTALLFOLDER" Name="DashKotlin Server">
-          <Component Id="ServerExecutable" Guid="*" Win64="yes">
+          <Component Id="ServerExecutable" Guid="{AA8183FB-780F-49B7-B2F5-BE31317AF184}" Win64="yes">
             <File Id="DashKotlinServerExe"
                   Source="$(var.ExePath)"
                   KeyPath="yes">
@@ -79,7 +107,7 @@
 
       <Directory Id="ProgramMenuFolder">
         <Directory Id="ApplicationProgramsFolder" Name="DashKotlin Server">
-          <Component Id="ApplicationShortcuts" Guid="*">
+          <Component Id="ApplicationShortcuts" Guid="{14A0F2AE-EA5B-4A03-BB48-CF2097804320}">
             <RegistryValue Root="HKCU"
                            Key="Software\DashKotlin\DashKotlin Server"
                            Name="Shortcuts"
@@ -107,6 +135,8 @@
         </Directory>
       </Directory>
       <Directory Id="DesktopFolder" />
+      <!-- Нужен только как точка привязки для CustomAction KillRunningServer -->
+      <Directory Id="SystemFolder" />
     </Directory>
 
     <Feature Id="MainFeature" Title="DashKotlin Server" Level="1">

@@ -13,12 +13,12 @@
 
 .EXAMPLE
     .\make_release.ps1
-    .\make_release.ps1 -Version 2.1.0
-    .\make_release.ps1 -Version 2.1.0 -ApkPath .\android\app\build\outputs\apk\release\app-release.apk
+    .\make_release.ps1 -Version 2.2.0
+    .\make_release.ps1 -Version 2.2.0 -ApkPath .\android\app\build\outputs\apk\release\app-release.apk
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "2.0.0",
+    [string]$Version = "2.2.0",
     [string]$MsiPath,
     [string]$ApkPath,
     [string]$OutputDir

@@ -60,6 +60,7 @@ fun DeskModeScreen(
     deskSettings: DeskModeSettings,
     onExitDeskMode: () -> Unit
 ) {
+    val s = LocalAppStrings.current
     var controlsVisible by remember { mutableStateOf(true) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var currentTime by remember { mutableStateOf(LocalDateTime.now()) }
@@ -143,8 +144,8 @@ fun DeskModeScreen(
             ) {
                 if (currentProfile == null) {
                     DeskEmptyState(
-                        title = "Нет добавленных ПК",
-                        subtitle = "Добавьте компьютер в основном режиме",
+                        title = s.noPcsTitle,
+                        subtitle = s.deskNoPcsSubtitle,
                         panelColor = panelColor,
                         onExit = onExitDeskMode
                     )
@@ -209,7 +210,7 @@ fun DeskModeScreen(
         AlertDialog(
             onDismissRequest = { confirmKillProc = null },
             icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Завершить процесс?") },
+            title = { Text(s.killProcessTitle) },
             text = {
                 Text("${proc.title.ifBlank { proc.name }} (${proc.name}, PID ${proc.pid})")
             },
@@ -221,12 +222,12 @@ fun DeskModeScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Завершить")
+                    Text(s.kill)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmKillProc = null }) {
-                    Text("Отмена")
+                    Text(s.cancel)
                 }
             }
         )
@@ -239,6 +240,9 @@ fun DeskModeScreen(
             onDismiss = { showSettingsDialog = false },
             onUpdate = { updated ->
                 viewModel.updateDeskSettings(updated)
+            },
+            onSelectLanguage = { language ->
+                viewModel.setUiLanguage(language)
             }
         )
     }
@@ -260,6 +264,7 @@ private fun DeskTopStrip(
     onOpenSettings: () -> Unit,
     onExit: () -> Unit
 ) {
+    val s = LocalAppStrings.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -313,7 +318,7 @@ private fun DeskTopStrip(
                             Spacer(Modifier.width(4.dp))
                             Icon(
                                 imageVector = Icons.Default.SwapHoriz,
-                                contentDescription = "Переключить ПК",
+                                contentDescription = s.switchPcDesc,
                                 tint = Color.White.copy(alpha = 0.55f),
                                 modifier = Modifier.size(14.dp)
                             )
@@ -375,7 +380,7 @@ private fun DeskTopStrip(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = deskSettings.layoutStyle.title,
+                        text = deskSettings.layoutStyle.titleFor(s.language),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.9f),
                         fontWeight = FontWeight.Medium
@@ -392,7 +397,7 @@ private fun DeskTopStrip(
                 Box(modifier = Modifier.padding(7.dp)) {
                     Icon(
                         imageVector = Icons.Default.Tune,
-                        contentDescription = "Настройки настольного режима",
+                        contentDescription = s.deskModeSettings,
                         tint = Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.size(18.dp)
                     )
@@ -411,13 +416,13 @@ private fun DeskTopStrip(
                 ) {
                     Icon(
                         imageVector = Icons.Default.FullscreenExit,
-                        contentDescription = "Выйти из настольного режима",
+                        contentDescription = s.exit,
                         tint = Color(0xFFEF5350),
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        text = "Выйти",
+                        text = s.exit,
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFFEF5350),
                         fontWeight = FontWeight.SemiBold
@@ -441,6 +446,7 @@ private fun ClassicDeskHud(
     panelColor: Color,
     accentColor: Color
 ) {
+    val s = LocalAppStrings.current
     val avgCpuLoad = remember(telemetry.cpu.cores) {
         val loads = telemetry.cpu.cores.mapNotNull { it.load }
         if (loads.isNotEmpty()) loads.average().toFloat() else null
@@ -471,7 +477,7 @@ private fun ClassicDeskHud(
                         color = Color.White
                     )
                     Text(
-                        text = telemetry.cpu.name.ifBlank { "Процессор" },
+                        text = telemetry.cpu.name.ifBlank { s.cpuFallbackName },
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.5f),
                         maxLines = 1,
@@ -511,12 +517,12 @@ private fun ClassicDeskHud(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Потоки: ${telemetry.cpu.cores.size}",
+                    text = s.fmt(s.threadsCount, telemetry.cpu.cores.size),
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.55f)
                 )
                 Text(
-                    text = avgCpuLoad?.let { "Нагрузка: %.0f%%".format(it) } ?: "Нагрузка: —",
+                    text = avgCpuLoad?.let { s.fmt(s.cpuLoadLabel, "%.0f%%".format(it)) } ?: s.fmt(s.cpuLoadLabel, "—"),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = MonoFontFamily,
                     fontWeight = FontWeight.Bold,
@@ -558,7 +564,7 @@ private fun ClassicDeskHud(
                         color = Color.White
                     )
                     Text(
-                        text = telemetry.gpu.name.ifBlank { "Видеокарта" },
+                        text = telemetry.gpu.name.ifBlank { s.gpuFallbackName },
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.5f),
                         maxLines = 1,
@@ -814,6 +820,7 @@ private fun GamingDeskHud(
     panelColor: Color,
     accentColor: Color
 ) {
+    val s = LocalAppStrings.current
     Row(
         modifier = Modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -841,7 +848,7 @@ private fun GamingDeskHud(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "ИГРОВОЙ МОНИТОР",
+                            text = s.gamingMonitor,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF81C784),
                             fontWeight = FontWeight.Bold
@@ -953,7 +960,7 @@ private fun GamingDeskHud(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Ожидание запуска игры (RTSS / Afterburner)",
+                                text = s.gameWaitingDesk,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.55f)
                             )
@@ -1044,10 +1051,11 @@ private fun MinimalClockDeskHud(
     panelColor: Color,
     accentColor: Color
 ) {
+    val s = LocalAppStrings.current
     val timePattern = if (showSeconds) "HH:mm:ss" else "HH:mm"
     val timeStr = currentTime.format(DateTimeFormatter.ofPattern(timePattern))
     val dateStr = currentTime.format(
-        DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale("ru"))
+        DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", s.locale)
     ).replaceFirstChar { it.uppercase() }
 
     Column(
@@ -1126,7 +1134,7 @@ private fun MinimalClockDeskHud(
                 MetricPill(
                     label = "VRAM",
                     value = telemetry.gpu.vramUsedMb?.let { "%.1f GB".format(it / 1024f) } ?: "—",
-                    subValue = telemetry.gpu.vramTotalMb?.let { "из %.0f GB".format(it / 1024f) } ?: "—",
+                    subValue = telemetry.gpu.vramTotalMb?.let { s.fmt(s.ofGb, it / 1024f) } ?: "—",
                     valueColor = loadColor(vramPct),
                     panelColor = panelColor,
                     modifier = Modifier.weight(1f)
@@ -1148,6 +1156,7 @@ private fun SystemAndProcessesDeskHud(
     accentColor: Color,
     onKillRequest: (ProcessInfo) -> Unit
 ) {
+    val s = LocalAppStrings.current
     Row(
         modifier = Modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1187,7 +1196,7 @@ private fun SystemAndProcessesDeskHud(
                         )
                     } else {
                         Text(
-                            text = currentTime.format(DateTimeFormatter.ofPattern("d MMM", Locale("ru"))),
+                            text = currentTime.format(DateTimeFormatter.ofPattern("d MMM", s.locale)),
                             style = MaterialTheme.typography.bodyMedium,
                             color = accentColor
                         )
@@ -1313,7 +1322,7 @@ private fun SystemAndProcessesDeskHud(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Активные процессы (${processes.size})",
+                    text = s.fmt(s.activeProcessesCount, processes.size),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
@@ -1331,7 +1340,7 @@ private fun SystemAndProcessesDeskHud(
             if (processes.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "Получение списка процессов...",
+                        text = s.fetchingProcesses,
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.5f)
                     )
@@ -1390,7 +1399,7 @@ private fun SystemAndProcessesDeskHud(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Завершить",
+                                        contentDescription = s.kill,
                                         tint = Color(0xFFEF5350).copy(alpha = 0.85f),
                                         modifier = Modifier.size(15.dp)
                                     )
@@ -1497,6 +1506,7 @@ private fun DeskMiniSparkline(
     maxValue: Float? = null,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalAppStrings.current
     if (data.size < 2) {
         Box(
             modifier = modifier
@@ -1505,7 +1515,7 @@ private fun DeskMiniSparkline(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "Сбор данных...",
+                text = s.collectingData,
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.3f)
             )
@@ -1569,10 +1579,11 @@ private fun DeskClockBlock(
     large: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalAppStrings.current
     val timePattern = if (showSeconds) "HH:mm:ss" else "HH:mm"
     val timeStr = currentTime.format(DateTimeFormatter.ofPattern(timePattern))
     val dateStr = currentTime.format(
-        DateTimeFormatter.ofPattern("EEE, d MMM", Locale("ru"))
+        DateTimeFormatter.ofPattern("EEE, d MMM", s.locale)
     ).replaceFirstChar { it.uppercase() }
 
     Column(
@@ -1711,6 +1722,7 @@ private fun DeskDisconnectedState(
     onWakeOnLan: () -> Unit,
     onExit: () -> Unit
 ) {
+    val s = LocalAppStrings.current
     Row(
         modifier = Modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -1758,8 +1770,8 @@ private fun DeskDisconnectedState(
                     color = Color.White
                 )
                 Text(
-                    text = if (connectionState == ConnectionState.CONNECTING) "Подключение к ${profile.shortIp}..."
-                    else "Нет соединения (${profile.shortIp})",
+                    text = if (connectionState == ConnectionState.CONNECTING) s.fmt(s.connectingToPc, profile.shortIp)
+                    else s.fmt(s.noConnectionToPc, profile.shortIp),
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.6f)
                 )
@@ -1768,7 +1780,7 @@ private fun DeskDisconnectedState(
                     Button(onClick = onConnect) {
                         Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Подключить")
+                        Text(s.connect)
                     }
                     FilledTonalButton(onClick = onWakeOnLan) {
                         Icon(Icons.Default.SettingsPower, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1776,7 +1788,7 @@ private fun DeskDisconnectedState(
                         Text("WoL")
                     }
                     OutlinedButton(onClick = onExit) {
-                        Text("Выйти")
+                        Text(s.exit)
                     }
                 }
             }
@@ -1791,6 +1803,7 @@ private fun DeskEmptyState(
     panelColor: Color,
     onExit: () -> Unit
 ) {
+    val s = LocalAppStrings.current
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Surface(
             shape = RoundedCornerShape(18.dp),
@@ -1805,7 +1818,7 @@ private fun DeskEmptyState(
                 Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.6f))
                 Button(onClick = onExit) {
-                    Text("Вернуться")
+                    Text(s.back)
                 }
             }
         }
@@ -1818,8 +1831,10 @@ private fun DeskEmptyState(
 private fun DeskSettingsDialog(
     settings: DeskModeSettings,
     onDismiss: () -> Unit,
-    onUpdate: (DeskModeSettings) -> Unit
+    onUpdate: (DeskModeSettings) -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit
 ) {
+    val s = LocalAppStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {
@@ -1829,7 +1844,7 @@ private fun DeskSettingsDialog(
                 tint = MaterialTheme.colorScheme.primary
             )
         },
-        title = { Text("Настройки настольного режима", fontWeight = FontWeight.Bold) },
+        title = { Text(s.deskModeSettings, fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier
@@ -1838,7 +1853,7 @@ private fun DeskSettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Макет отображения",
+                    text = s.deskLayoutLabel,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                 )
@@ -1862,9 +1877,9 @@ private fun DeskSettingsDialog(
                             )
                             Spacer(Modifier.width(6.dp))
                             Column {
-                                Text(style.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                Text(style.titleFor(s.language), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    style.subtitle,
+                                    style.subtitleFor(s.language),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                                 )
@@ -1876,37 +1891,72 @@ private fun DeskSettingsDialog(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
 
                 DeskSwitchRow(
-                    title = "Чистый чёрный фон (OLED)",
-                    subtitle = "Глубокий чёрный фон для подставки на стол",
+                    title = s.oledTitle,
+                    subtitle = s.oledSubtitle,
                     checked = settings.oledPureBlack,
                     onCheckedChange = { onUpdate(settings.copy(oledPureBlack = it)) }
                 )
 
                 DeskSwitchRow(
-                    title = "Не выключать экран",
-                    subtitle = "Держать дисплей активным в настольном режиме",
+                    title = s.keepScreenTitle,
+                    subtitle = s.keepScreenSubtitle,
                     checked = settings.keepScreenOn,
                     onCheckedChange = { onUpdate(settings.copy(keepScreenOn = it)) }
                 )
 
                 DeskSwitchRow(
-                    title = "Показывать секунды на часах",
-                    subtitle = "Формат HH:mm:ss вместо HH:mm",
+                    title = s.showSecondsTitle,
+                    subtitle = s.showSecondsSubtitle,
                     checked = settings.showSeconds,
                     onCheckedChange = { onUpdate(settings.copy(showSeconds = it)) }
                 )
 
                 DeskSwitchRow(
-                    title = "Авто-вход при повороте",
-                    subtitle = "Автоматически открывать настольный режим в альбомной ориентации",
+                    title = s.autoFlipTitle,
+                    subtitle = s.autoFlipSubtitle,
                     checked = settings.autoEnterOnLandscape,
                     onCheckedChange = { onUpdate(settings.copy(autoEnterOnLandscape = it)) }
                 )
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                Text(
+                    text = s.languageLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                )
+                AppLanguage.entries.forEach { language ->
+                    val chosen = s.language == language
+                    Surface(
+                        onClick = { onSelectLanguage(language) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        border = if (chosen) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = chosen,
+                                onClick = { onSelectLanguage(language) }
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                language.nativeName,
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(onClick = onDismiss) {
-                Text("Готово")
+                Text(s.done)
             }
         }
     )
