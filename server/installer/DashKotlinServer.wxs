@@ -3,8 +3,8 @@
   DashKotlin Server - установщик MSI (WiX Toolset 3.14).
 
   Сборка выполняется скриптом server\build_msi.bat (server\build_msi.ps1):
-    candle.exe -arch x64 -ext WixFirewallExtension -dVersion=2.2.0 -dExePath=... DashKotlinServer.wxs
-    light.exe  -ext WixFirewallExtension -out DashKotlinServer-2.2.0-x64.msi DashKotlinServer.wixobj
+    candle.exe -arch x64 -ext WixFirewallExtension -dVersion=2.3.0 -dExePath=... DashKotlinServer.wxs
+    light.exe  -ext WixFirewallExtension -out DashKotlinServer-2.3.0-x64.msi DashKotlinServer.wixobj
 
   Установщик:
     * копирует DashKotlinServer.exe в %ProgramFiles%\DashKotlin Server
@@ -18,7 +18,7 @@
       блокирует замену файлов.
 -->
 <?ifndef Version ?>
-  <?define Version = "2.2.0" ?>
+  <?define Version = "2.3.0" ?>
 <?endif?>
 <?ifndef ExePath ?>
   <?define ExePath = "..\dist\DashKotlinServer.exe" ?>

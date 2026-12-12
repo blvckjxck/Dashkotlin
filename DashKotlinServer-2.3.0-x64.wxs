@@ -1,0 +1,44 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <Product Id="{11EFAE80-9DB7-4E9B-AD03-32F3CC29B0FF}" Codepage="1251" Language="1049" Manufacturer="DashKotlin" Name="DashKotlin Server" UpgradeCode="{967A3FD2-ECC4-466A-8E58-06AD93EE14E4}" Version="2.3.0">
+        <Package Comments="    Android- DashKotlin" Compressed="yes" Description="DashKotlin Server -       Android" InstallerVersion="500" Keywords="DashKotlin,Server,Monitoring" Languages="1049" Manufacturer="DashKotlin" Platform="x64" />
+        <Condition Message="DashKotlin Server требует 64-разрядную Windows 10 или новее.">VersionNT64 AND VersionNT &gt;= 603</Condition>
+        <CustomAction Id="KillRunningServer" Directory="SystemFolder" ExeCommand="taskkill.exe /IM DashKotlinServer.exe /T /F" Return="ignore" />
+        <Directory Id="TARGETDIR" Name="SourceDir">
+            <Directory Id="SystemFolder" />
+            <Directory Id="ProgramFiles64Folder">
+                <Directory Id="INSTALLFOLDER" Name="DashKotlin Server" ShortName="oxrfcvx0">
+                    <Component Id="ServerExecutable" Guid="{AA8183FB-780F-49B7-B2F5-BE31317AF184}" Win64="yes">
+                        <File Id="DashKotlinServerExe" Name="DashKotlinServer.exe" KeyPath="yes" ShortName="-f8ewuvy.exe" DiskId="1" Source="C:\Users\Pinus\AppData\Local\Temp\opencode\msi_extract2\File\DashKotlinServerExe" />
+                        <FirewallException Id="DashKotlinFirewall" Name="DashKotlin Server" Scope="any" Port="5069" Protocol="tcp" Program="[#DashKotlinServerExe]" IgnoreFailure="yes" Profile="all" xmlns="http://schemas.microsoft.com/wix/FirewallExtension" />
+                    </Component>
+                </Directory>
+            </Directory>
+            <Directory Id="ProgramMenuFolder">
+                <Directory Id="ApplicationProgramsFolder" Name="DashKotlin Server" ShortName="o331oagt">
+                    <Component Id="ApplicationShortcuts" Guid="{14A0F2AE-EA5B-4A03-BB48-CF2097804320}" Win64="yes">
+                        <RegistryValue Id="reg4EA74A91D8005A028A84EECA848CC45C" Root="HKCU" Key="Software\DashKotlin\DashKotlin Server" Name="Shortcuts" Value="1" Type="integer" KeyPath="yes" />
+                        <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
+                        <Shortcut Id="StartMenuShortcut" Directory="ApplicationProgramsFolder" Name="DashKotlin Server" ShortName="4lctncfq" Description="Мониторинг ПК и удалённое управление" Icon="DashKotlinIcon" WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+                        <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="DashKotlin Server" ShortName="cu0nz0om" Description="Мониторинг ПК и удалённое управление" Icon="DashKotlinIcon" WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+                    </Component>
+                </Directory>
+            </Directory>
+            <Directory Id="DesktopFolder" />
+        </Directory>
+        <Feature Id="MainFeature" Level="1" Title="DashKotlin Server">
+            <ComponentRef Id="ServerExecutable" />
+            <ComponentRef Id="ApplicationShortcuts" />
+        </Feature>
+        <Icon Id="DashKotlinIcon" SourceFile="C:\Users\Pinus\AppData\Local\Temp\opencode\msi_extract2\Icon\DashKotlinIcon" />
+        <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Установлена более новая версия DashKotlin Server." Schedule="afterInstallValidate" />
+        <Media Id="1" Cabinet="cab1.cab" EmbedCab="yes" />
+        <Property Id="ALLUSERS" Value="1" />
+        <Property Id="ARPPRODUCTICON" Value="DashKotlinIcon" />
+        <Property Id="WIX_DOWNGRADE_DETECTED" Secure="yes" />
+        <Property Id="WIX_UPGRADE_DETECTED" Secure="yes" />
+        <InstallExecuteSequence>
+            <Custom Action="KillRunningServer" After="InstallValidate" />
+        </InstallExecuteSequence>
+    </Product>
+</Wix>

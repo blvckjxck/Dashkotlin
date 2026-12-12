@@ -1,5 +1,5 @@
 """
-DashKotlin Telemetry & Remote Control Server v2.2
+DashKotlin Telemetry & Remote Control Server v2.3
 Python 3.12 | CustomTkinter GUI | WebSocket | LibreHardwareMonitor | Wake-on-LAN
 """
 
@@ -16,6 +16,7 @@ import asyncio
 import threading
 import subprocess
 import webbrowser
+import atexit
 import ctypes
 import ctypes.wintypes as wintypes
 import socket
@@ -27,7 +28,7 @@ import tkinter as tk
 import websockets
 
 PORT = 5069
-VERSION = "2.2"
+VERSION = "2.3"
 
 # ─── Localization (RU/EN) ───────────────────────────────────────────
 # Выбор языка интерфейса сервера: хранится в %APPDATA%\DashKotlin\config.json,
@@ -95,6 +96,14 @@ STRINGS = {
         "threads_label": "Логические потоки ({0})",
         "game_card_title": "Игровой монитор",
         "game_not_running": "Игра не запущена",
+        "pm_started_log": "Встроенный захват FPS запущен (PresentMon)",
+        "pm_failed_log": "Встроенный захват FPS завершился (код {code})",
+        "pm_missing_log": "PresentMon.exe не найден в пакете сервера",
+        "pm_samples_log": "Захват FPS: получены кадры от {proc}",
+        "pm_nosamples_log": "PresentMon запущен, но кадры не поступают",
+        "dup_started_log": "Запасной захват FPS запущен (DXGI)",
+        "dup_frames_log": "Запасной захват FPS: кадры поступают",
+        "dup_failed_log": "Запасной захват FPS завершился: {error}",
         "about_text": (
             "DashKotlin Server v{version}\n\n"
             "Программа отправляет телеметрию компьютера напрямую на ваш телефон: температуру "
@@ -160,6 +169,14 @@ STRINGS = {
         "threads_label": "Logical threads ({0})",
         "game_card_title": "Game monitor",
         "game_not_running": "No game running",
+        "pm_started_log": "Built-in FPS capture started (PresentMon)",
+        "pm_failed_log": "Built-in FPS capture exited (code {code})",
+        "pm_missing_log": "PresentMon.exe not found in the server bundle",
+        "pm_samples_log": "FPS capture receiving frames from {proc}",
+        "pm_nosamples_log": "PresentMon started but no frames are arriving",
+        "dup_started_log": "Fallback FPS capture started (DXGI)",
+        "dup_frames_log": "Fallback FPS capture: frames are arriving",
+        "dup_failed_log": "Fallback FPS capture exited: {error}",
         "about_text": (
             "DashKotlin Server v{version}\n\n"
             "This program sends your PC's telemetry straight to your phone: CPU and GPU "
@@ -369,6 +386,623 @@ def get_foreground_window_info() -> tuple[str, str]:
         return "", ""
 
 
+# ─── Встроенный захват FPS (PresentMon) ─────────────────────────────
+# RTSS/Afterburner выше — необязательные: если их нет, FPS считаем сами.
+# PresentMon (Intel, MIT) захватывает события Present через ETW и стримит CSV
+# по всем процессам в stdout; мы считаем FPS из интервалов между Present для
+# процесса игры. Файл не используем: PresentMon держит CSV так, что прочитать
+# его на лету нельзя. Запуск без --process_name надёжнее: имя процесса из
+# фокуса окна может не совпасть с тем, кто на самом деле презентит кадры
+# (лаунчеры, оверлеи, Vulkan-игры с отдельным GPU-процессом и т.п.).
+# Сервер запускается от администратора, прав на ETW хватает.
+
+_pm_proc = None
+_pm_thread = None
+_pm_lock = threading.Lock()
+_pm_header: dict[str, int] | None = None
+_pm_by_process: dict[str, list[float]] = {}
+_pm_started_at = 0.0
+_pm_cooldown_until = 0.0
+_pm_status: tuple[str, object] = ("", None)
+_pm_stderr_tail: list[str] = []
+
+
+def _fps_log(msg: str) -> None:
+    """Диагностический лог захвата FPS в %APPDATA%\\DashKotlin\\fps.log (кап 256 КБ)."""
+    try:
+        path = os.path.join(os.path.dirname(_config_path()), "fps.log")
+        if os.path.isfile(path) and os.path.getsize(path) > 256 * 1024:
+            os.remove(path)
+        stamp = datetime.now().strftime("%H:%M:%S")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"[{stamp}] {msg}\n")
+    except Exception:
+        pass
+
+_PM_EXCLUDE = {
+    "dwm.exe", "explorer.exe", "csrss.exe", "winlogon.exe", "fontdrvhost.exe",
+    "dashkotlinserver.exe", "presentmon.exe", "sihost.exe", "ctfmon.exe",
+    "conhost.exe", "searchhost.exe", "startmenuexperiencehost.exe",
+    "textinputhost.exe", "widgets.exe", "widgetservice.exe",
+    "chrome.exe", "msedge.exe", "firefox.exe", "windowsterminal.exe",
+    "code.exe", "spotify.exe", "discord.exe",
+}
+
+
+def _pm_stop():
+    global _pm_proc, _pm_header, _pm_by_process
+    if _pm_proc is not None:
+        try:
+            _pm_proc.terminate()
+        except Exception:
+            pass
+        try:
+            _pm_proc.wait(timeout=3)
+        except Exception:
+            try:
+                _pm_proc.kill()
+            except Exception:
+                pass
+        _pm_proc = None
+    _pm_header = None
+    with _pm_lock:
+        _pm_by_process = {}
+
+
+def _pm_start() -> bool:
+    global _pm_proc, _pm_thread, _pm_header, _pm_by_process, _pm_started_at, _pm_status
+    exe = resource_path(os.path.join("lib", "PresentMon.exe"))
+    if not os.path.isfile(exe):
+        _pm_status = ("missing", None)
+        return False
+    _pm_stop()
+    _pm_stderr_tail.clear()
+    try:
+        _pm_proc = subprocess.Popen(
+            [exe, "--session_name", "DashKotlinPM", "--stop_existing_session",
+             "--output_stdout",
+             "--no_console_stats", "--exclude_dropped",
+             "--no_track_display", "--no_track_input", "--no_track_gpu"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            creationflags=0x08000000,  # CREATE_NO_WINDOW
+        )
+    except Exception:
+        _pm_proc = None
+        _pm_status = ("failed", "spawn-error")
+        _fps_log("PM spawn failed")
+        return False
+    _pm_header = None
+    with _pm_lock:
+        _pm_by_process = {}
+    _pm_started_at = time.monotonic()
+    _pm_status = ("started", None)
+    # Отдельный поток непрерывно читает CSV из пайпа, иначе буфер пайпа
+    # забьётся и PresentMon встанет на записи.
+    _pm_thread = threading.Thread(
+        target=_pm_reader_thread, args=(_pm_proc.stdout,), daemon=True
+    )
+    _pm_thread.start()
+    threading.Thread(
+        target=_pm_stderr_reader, args=(_pm_proc.stderr,), daemon=True
+    ).start()
+    _fps_log("PM started (stdout mode)")
+    return True
+
+
+def _pm_stderr_reader(stream) -> None:
+    try:
+        for raw in stream:
+            line = raw.decode("utf-8", "replace").strip()
+            if line:
+                _pm_stderr_tail.append(line)
+                del _pm_stderr_tail[:-8]
+                _fps_log(f"PM stderr: {line}")
+    except Exception:
+        pass
+
+
+def _pm_pump():
+    """CSV читает отдельный поток; здесь только следим, что PresentMon жив."""
+    global _pm_proc, _pm_cooldown_until, _pm_status
+    if _pm_proc is None:
+        return
+    code = _pm_proc.poll()
+    if code is not None:
+        _pm_proc = None
+        _pm_status = ("failed", code)
+        _fps_log(f"PM exited code={code} stderr_tail={_pm_stderr_tail[-3:]}")
+        # Упал сразу после старта (нет прав на ETW и т.п.) — не спавнить каждую секунду
+        if time.monotonic() - _pm_started_at < 2:
+            _pm_cooldown_until = time.monotonic() + 10
+        return
+    if _pm_status[0] == "started" and time.monotonic() - _pm_started_at > 15:
+        with _pm_lock:
+            has_candidate = any(
+                len(v) >= 10 for k, v in _pm_by_process.items() if k not in _PM_EXCLUDE
+            )
+        if not has_candidate:
+            _pm_status = ("nosamples", None)
+            _fps_log(f"PM nosamples: no candidate process with >=10 frames; stderr_tail={_pm_stderr_tail[-3:]}")
+
+
+def _pm_parse_line(raw_line) -> None:
+    global _pm_header, _pm_status
+    if isinstance(raw_line, bytes):
+        raw_line = raw_line.decode("utf-8", errors="replace")
+    line = raw_line.strip()
+    if not line:
+        return
+    parts = line.split(",")
+    if _pm_header is None:
+        low = [p.strip().lower() for p in parts]
+        if "msbetweenpresents" in low and ("application" in low or "processname" in low):
+            _pm_header = {name: i for i, name in enumerate(low)}
+            return
+        if parts[0].strip().lower().endswith(".exe"):
+            # Заголовок пропущен — формат PresentMon 2.x по умолчанию:
+            # Application=0, MsBetweenPresents=11
+            _pm_header = {"application": 0, "msbetweenpresents": 11}
+        else:
+            return
+    idx_app = _pm_header.get("application", _pm_header.get("processname", 0))
+    idx_between = _pm_header.get("msbetweenpresents")
+    if idx_between is None or len(parts) <= max(idx_app, idx_between):
+        return
+    app_name = parts[idx_app].strip().lower()
+    if not app_name.endswith(".exe"):
+        return
+    raw = parts[idx_between].strip()
+    if raw in ("", "NA"):
+        return
+    try:
+        val = float(raw)
+    except ValueError:
+        return
+    if not (0 < val < 1000):
+        return
+    with _pm_lock:
+        samples = _pm_by_process.setdefault(app_name, [])
+        samples.append(val)
+        while len(samples) > 240:
+            samples.pop(0)
+        count = len(samples)
+        if len(_pm_by_process) > 64:
+            # Процессы без кадров вымываем, чтобы словарь не рос бесконечно
+            for stale in [k for k, v in _pm_by_process.items() if len(v) < 10]:
+                del _pm_by_process[stale]
+    if count == 10 and app_name not in _PM_EXCLUDE and _pm_status[0] != "samples":
+        _pm_status = ("samples", app_name)
+        _fps_log(f"PM first frames from {app_name}")
+
+
+def _pm_reader_thread(stream) -> None:
+    try:
+        while True:
+            raw_line = stream.readline()
+            if not raw_line:
+                break
+            try:
+                _pm_parse_line(raw_line)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
+def _pm_stats_for(proc_lower: str):
+    """(fps, frametime_ms, fps1_low, fps01_low) по PresentMon для процесса, или None."""
+    with _pm_lock:
+        samples = list(_pm_by_process.get(proc_lower) or [])
+    if len(samples) < 10:
+        return None
+    recent = samples[-60:]
+    avg = sum(recent) / len(recent)
+    if avg <= 0:
+        return None
+    srt = sorted(samples)
+
+    def _low(pct: float):
+        v = srt[min(len(srt) - 1, int(len(srt) * pct))]
+        return round(1000.0 / v, 1) if v > 0 else None
+
+    return round(1000.0 / avg, 1), round(avg, 1), _low(0.99), _low(0.999)
+
+
+def _pm_ensure():
+    if _pm_proc is not None:
+        _pm_pump()
+        return
+    if time.monotonic() < _pm_cooldown_until:
+        return
+    if _pm_start():
+        _pm_pump()
+
+
+atexit.register(_pm_stop)
+
+
+# ─── Запасной захват FPS: DXGI Output Duplication ───────────────────
+# Меряет кадры на выходе монитора, поэтому работает для любых API
+# (DX/OpenGL/Vulkan), в отличие от событий Present. Запускается отдельным
+# процессом (--fps-helper), чтобы падение COM-вызовов не уронило сервер:
+# хелпер раз в секунду печатает в stdout "fps frametime low1 low01".
+
+_dup_proc = None
+_dup_thread = None
+_dup_latest = (0.0, 0.0, 0.0, 0.0, 0.0)  # fps, frametime, low1, low01, monotonic
+_dup_started_at = 0.0
+_dup_cooldown_until = 0.0
+_dup_status: tuple[str, object] = ("", None)
+
+
+def _dup_reader(stream) -> None:
+    global _dup_latest, _dup_status
+    try:
+        while True:
+            line = stream.readline()
+            if not line:
+                break
+            try:
+                parts = line.decode("utf-8", "replace").split()
+                if len(parts) == 4:
+                    fps, ft, l1, l01 = (float(x) for x in parts)
+                    _dup_latest = (fps, ft, l1, l01, time.monotonic())
+                    if _dup_status[0] != "frames":
+                        _dup_status = ("frames", None)
+                        _fps_log("dup helper: first frames")
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
+def _dup_stderr_reader(stream) -> None:
+    global _dup_status
+    last = ""
+    repeat = 0
+    try:
+        for raw in stream:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line:
+                continue
+            if line == last:
+                repeat += 1
+                continue
+            if repeat:
+                _fps_log(f"dup helper stderr: repeat x{repeat} of {last!r}")
+                repeat = 0
+            last = line
+            _fps_log(f"dup helper stderr: {line}")
+            if "failed" in line and _dup_status[0] != "frames":
+                _dup_status = ("failed", line)
+    except Exception:
+        pass
+
+
+def _dup_ensure():
+    global _dup_proc, _dup_thread, _dup_started_at, _dup_cooldown_until, _dup_status
+    if _dup_proc is not None and _dup_proc.poll() is None:
+        # Watchdog: хелпер жив, но не печатает строки дольше 10 секунд —
+        # COM-сессия зависла (например, после DEVICE_REMOVED). Убиваем
+        # процесс целиком: свежий стартует с чистым состоянием.
+        last_seen = _dup_latest[4] or _dup_started_at
+        if time.monotonic() - _dup_started_at <= 10 or time.monotonic() - last_seen <= 10:
+            return
+        _fps_log("dup helper silent >10s, restarting process")
+        _dup_status = ("failed", "silent restart")
+        try:
+            _dup_proc.terminate()
+        except Exception:
+            pass
+        try:
+            _dup_proc.wait(timeout=2)
+        except Exception:
+            try:
+                _dup_proc.kill()
+            except Exception:
+                pass
+        _dup_proc = None
+    elif _dup_proc is not None:
+        dead_code = _dup_proc.poll()
+        _dup_proc = None
+        if _dup_status[0] != "failed":
+            _dup_status = ("failed", f"code {dead_code}")
+        _fps_log(f"dup helper exited code={dead_code}")
+        if time.monotonic() - _dup_started_at < 2:
+            _dup_cooldown_until = time.monotonic() + 10
+    if time.monotonic() < _dup_cooldown_until:
+        return
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable, "--fps-helper"]
+    else:
+        cmd = [sys.executable, os.path.abspath(__file__), "--fps-helper"]
+    try:
+        _dup_proc = subprocess.Popen(
+            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, creationflags=0x08000000,
+        )
+    except Exception as exc:
+        _dup_proc = None
+        _dup_status = ("failed", f"spawn: {exc}")
+        _fps_log(f"dup helper spawn failed: {exc!r}")
+        return
+    _dup_started_at = time.monotonic()
+    _dup_status = ("started", None)
+    _fps_log("dup helper spawned")
+    _dup_thread = threading.Thread(target=_dup_reader, args=(_dup_proc.stdout,), daemon=True)
+    _dup_thread.start()
+    threading.Thread(target=_dup_stderr_reader, args=(_dup_proc.stderr,), daemon=True).start()
+
+
+def _dup_stop():
+    global _dup_proc
+    if _dup_proc is not None:
+        try:
+            _dup_proc.terminate()
+        except Exception:
+            pass
+        try:
+            _dup_proc.wait(timeout=3)
+        except Exception:
+            try:
+                _dup_proc.kill()
+            except Exception:
+                pass
+        _dup_proc = None
+
+
+def _dup_stats():
+    fps, ft, l1, l01, ts = _dup_latest
+    if fps <= 0 or time.monotonic() - ts > 3:
+        return None
+    return (
+        round(fps, 1), round(ft, 1),
+        round(l1, 1) if l1 > 0 else None,
+        round(l01, 1) if l01 > 0 else None,
+    )
+
+
+atexit.register(_dup_stop)
+
+
+def _fps_helper_attempt() -> None:
+    """Одна попытка DXGI Output Duplication; при DEVICE_REMOVED завершается,
+    и враппер _fps_helper_main пересоздаёт устройство целиком."""
+    import ctypes
+
+    debug = bool(os.environ.get("DASHKOTLIN_FPS_DEBUG"))
+
+    def err(msg):
+        print(msg, file=sys.stderr, flush=True)
+
+    def vcall(ptr, index, restype, argtypes, *args):
+        vtable = ctypes.cast(ptr, ctypes.POINTER(ctypes.c_void_p))[0]
+        fn_addr = ctypes.cast(vtable, ctypes.POINTER(ctypes.c_void_p))[index]
+        fn = ctypes.CFUNCTYPE(restype, *argtypes)(fn_addr)
+        return fn(ptr, *args)
+
+    def release(ptr):
+        if ptr:
+            try:
+                vcall(ptr, 2, ctypes.c_ulong, [ctypes.c_void_p])
+            except Exception:
+                pass
+
+    try:
+        ctypes.windll.ole32.CoInitializeEx(None, 2)  # COINIT_MULTITHREADED
+    except Exception:
+        pass
+
+    GUID = ctypes.c_ubyte * 16
+    dxgi = ctypes.WinDLL("dxgi.dll")
+    dxgi.CreateDXGIFactory1.restype = ctypes.c_long
+    dxgi.CreateDXGIFactory1.argtypes = [ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p)]
+    iid_factory1 = GUID()
+    ctypes.memmove(iid_factory1, uuid.UUID("7b7166ec-21c7-44ae-b21a-c9ae321ae369").bytes_le, 16)
+    factory = ctypes.c_void_p()
+    hr = dxgi.CreateDXGIFactory1(ctypes.byref(iid_factory1), ctypes.byref(factory))
+    if hr != 0 or not factory:
+        err(f"CreateDXGIFactory1 failed: {hr:#x}")
+        return
+
+    # Устройство и выход обязаны быть на одном адаптере, иначе DuplicateOutput
+    # возвращает DXGI_ERROR_INVALID_CALL (гибридная графика iGPU+dGPU).
+    # Ищем адаптер с выходом, подключённым к рабочему столу.
+    adapter = ctypes.c_void_p()
+    output = ctypes.c_void_p()
+    desc_buf = ctypes.create_string_buffer(256)
+    chosen = False
+    for idx in range(8):
+        cand_adapter = ctypes.c_void_p()
+        hr = vcall(factory, 12, ctypes.c_long,  # IDXGIFactory1::EnumAdapters1
+                   [ctypes.c_void_p, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p)],
+                   idx, ctypes.byref(cand_adapter))
+        if hr != 0 or not cand_adapter:
+            break
+        cand_output = ctypes.c_void_p()
+        hr = vcall(cand_adapter, 7, ctypes.c_long,  # IDXGIAdapter::EnumOutputs
+                   [ctypes.c_void_p, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p)],
+                   0, ctypes.byref(cand_output))
+        if hr == 0 and cand_output:
+            # DXGI_OUTPUT_DESC: DeviceName[32] (64 байта) + RECT (16) + AttachedToDesktop
+            vcall(cand_output, 7, ctypes.c_long,  # IDXGIOutput::GetDesc
+                  [ctypes.c_void_p, ctypes.c_void_p],
+                  ctypes.addressof(desc_buf))
+            attached = struct.unpack_from("<i", desc_buf.raw, 80)[0]
+            if attached:
+                adapter = cand_adapter
+                output = cand_output
+                chosen = True
+                break
+            release(cand_output)
+        release(cand_adapter)
+    if not chosen:
+        err("No attached desktop output found")
+        release(factory)
+        return
+
+    d3d11 = ctypes.WinDLL("d3d11.dll")
+    d3d11.D3D11CreateDevice.restype = ctypes.c_long
+    d3d11.D3D11CreateDevice.argtypes = [
+        ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint,
+        ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint,
+        ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_int),
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    device = ctypes.c_void_p()
+    context = ctypes.c_void_p()
+    feature = ctypes.c_int()
+    fl = (ctypes.c_uint * 1)(0xB000)  # D3D_FEATURE_LEVEL_11_0
+    # С явным адаптером DriverType обязан быть D3D_DRIVER_TYPE_UNKNOWN (0),
+    # с HARDWARE создание устройства возвращает ERROR_INVALID_PARAMETER.
+    hr = d3d11.D3D11CreateDevice(
+        adapter, 0, None, 0, ctypes.cast(fl, ctypes.c_void_p), 1, 7,
+        ctypes.byref(device), ctypes.byref(feature), ctypes.byref(context),
+    )
+    if hr != 0 or not device:
+        err(f"D3D11CreateDevice failed: {hr:#x}")
+        release(output)
+        release(adapter)
+        release(factory)
+        return
+
+    dup = ctypes.c_void_p()
+    # IDXGIOutput1: после 12 методов IDXGIOutput идут GetDisplayModeList1,
+    # FindClosestMatchingMode1, GetDisplaySurfaceData1 и только потом DuplicateOutput — слот 22.
+    hr = vcall(output, 22, ctypes.c_long,  # IDXGIOutput1::DuplicateOutput
+               [ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)],
+               device, ctypes.byref(dup))
+    if hr != 0 or not dup:
+        err(f"DuplicateOutput failed: {hr:#x}")
+        release(context)
+        release(device)
+        release(output)
+        release(adapter)
+        release(factory)
+        return
+
+    k32 = ctypes.windll.kernel32
+    qpf = ctypes.c_int64(0)
+    k32.QueryPerformanceFrequency(ctypes.byref(qpf))
+    qpfreq = qpf.value or 10_000_000
+
+    WAIT_TIMEOUT = -2005270521    # DXGI_ERROR_WAIT_TIMEOUT
+    ACCESS_LOST = -2005270522    # DXGI_ERROR_ACCESS_LOST
+
+    buf = ctypes.create_string_buffer(256)
+    accum = 0
+    window_start = time.perf_counter()
+    last_present_qpc = None
+    intervals: list[float] = []
+    debug_frames = 0
+    dup_failures = 0
+
+    while True:
+        if not dup:
+            hr = vcall(output, 22, ctypes.c_long,
+                       [ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)],
+                       device, ctypes.byref(dup))
+            if hr != 0 or not dup:
+                dup_failures += 1
+                if dup_failures > 10:
+                    # Устройство мертво (DEVICE_REMOVED и т.п.) — выходим,
+                    # враппер пересоздаст устройство с нуля.
+                    err(f"DuplicateOutput keeps failing ({hr:#x}), recreating device")
+                    release(context)
+                    release(device)
+                    release(output)
+                    release(adapter)
+                    release(factory)
+                    return
+                time.sleep(0.5)
+                continue
+            dup_failures = 0
+            accum = 0
+            window_start = time.perf_counter()
+            last_present_qpc = None
+
+        res = ctypes.c_void_p()
+        hr = vcall(dup, 8, ctypes.c_long,  # IDXGIOutputDuplication::AcquireNextFrame
+                   [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)],
+                   100, ctypes.addressof(buf), ctypes.byref(res))
+
+        if hr == WAIT_TIMEOUT:
+            pass
+        elif hr == ACCESS_LOST:
+            release(dup)
+            dup = ctypes.c_void_p()
+            continue
+        elif hr != 0:
+            err(f"AcquireNextFrame failed: {hr:#x}")
+            break
+        else:
+            raw = buf.raw
+            last_present = struct.unpack_from("<q", raw, 0)[0]
+            count = struct.unpack_from("<I", raw, 16)[0]  # AccumulatedFrames (после LastPresentTime и LastMouseUpdateTime)
+            if debug and debug_frames < 8:
+                err(f"frameinfo qwords={struct.unpack_from('<8q', raw, 0)} "
+                    f"dwords={struct.unpack_from('<16i', raw, 0)}")
+                debug_frames += 1
+            if not (0 < count <= 1000):
+                count = 1
+            accum += count
+            if last_present_qpc is not None and last_present > last_present_qpc:
+                per_frame_ms = (last_present - last_present_qpc) * 1000.0 / qpfreq / count
+                if 0 < per_frame_ms < 1000:
+                    intervals.extend([per_frame_ms] * count)
+                    while len(intervals) > 600:
+                        del intervals[:len(intervals) - 600]
+            last_present_qpc = last_present
+            if res:
+                release(res)
+            vcall(dup, 14, ctypes.c_long, [ctypes.c_void_p])  # ReleaseFrame (после GetFrame*Rects/Map/Unmap)
+
+        now = time.perf_counter()
+        if now - window_start >= 1.0:
+            elapsed = now - window_start
+            fps = accum / elapsed if elapsed > 0 else 0.0
+            if fps > 0:
+                ft = 1000.0 / fps
+                if intervals:
+                    srt = sorted(intervals)
+
+                    def _low(pct):
+                        v = srt[min(len(srt) - 1, int(len(srt) * pct))]
+                        return 1000.0 / v if v > 0 else 0.0
+
+                    l1 = _low(0.99)
+                    l01 = _low(0.999)
+                else:
+                    l1 = l01 = fps
+                print(f"{fps:.1f} {ft:.1f} {l1:.1f} {l01:.1f}", flush=True)
+            else:
+                print("0.0 0.0 0.0 0.0", flush=True)
+            accum = 0
+            window_start = now
+
+    # Цикл покидается только по жёсткой ошибке AcquireNextFrame (например,
+    # DEVICE_REMOVED при смене режима дисплея). Отпускаем всё явно: утечённый
+    # объект дублирования блокирует следующие попытки E_INVALIDARG.
+    if dup:
+        release(dup)
+    release(context)
+    release(device)
+    release(output)
+    release(adapter)
+    release(factory)
+
+
+def _fps_helper_main() -> None:
+    """Вечный ретрай: любая ошибка попытки (DEVICE_REMOVED, смена режима
+    дисплея, ACCESS_LOST-цикл) не убивает хелпер — процесс живёт до kill от родителя."""
+    while True:
+        try:
+            _fps_helper_attempt()
+        except Exception as exc:  # ctypes COM-вызовы могут бросать исключения
+            print(f"fps helper attempt crashed: {exc!r}", file=sys.stderr, flush=True)
+        time.sleep(1.0)
+
+
 def read_game_telemetry() -> dict:
     global _fps_history_buf, _frametime_history_buf
 
@@ -464,6 +1098,39 @@ def read_game_telemetry() -> dict:
             proc_name = fg_proc
         if not game_name:
             game_name = fg_title if fg_title else os.path.splitext(fg_proc)[0]
+
+    # 4. Встроенный захват PresentMon, если RTSS/Afterburner не дали FPS
+    if fps_val is None:
+        _pm_ensure()
+        pm = _pm_stats_for(proc_name.lower()) if proc_name else None
+        has_candidate = False
+        if pm is None and _pm_by_process:
+            # Фокус мог быть у оверлея/лаунчера: берём самый активный по кадрам
+            # процесс, кроме заведомо не-игровых (dwm, браузеры и т.п.).
+            with _pm_lock:
+                candidates = [(len(v), k) for k, v in _pm_by_process.items() if k not in _PM_EXCLUDE]
+            if candidates:
+                has_candidate = True
+                _count, best = max(candidates)
+                pm = _pm_stats_for(best)
+                # Атрибуция: самый активный процесс даже до порога выборки —
+                # по нему же назовём кадры DXGI-хелпера, если PM не дотянул.
+                proc_name = best
+                if fg_proc and fg_proc.lower() == best and fg_title:
+                    game_name = fg_title
+                else:
+                    game_name = os.path.splitext(best)[0]
+        if pm is None and ((proc_name and proc_name.lower() not in _PM_EXCLUDE) or has_candidate):
+            # PresentMon кадров не дал — запасной путь через Output Duplication
+            _dup_ensure()
+            pm = _dup_stats()
+            if pm is not None and not proc_name:
+                # Фокус у не-игрового окна, а процесс не определился — кадр
+                # дисплея всё равно честный, но без имени не показываем.
+                pm = None
+        if pm is not None:
+            fps_val, frametime_val, fps_1_low, fps_01_low = pm
+            is_active = True
 
     # If FPS is present, record history
     if fps_val is not None and fps_val > 0:
@@ -575,7 +1242,7 @@ def read_telemetry() -> dict | None:
             # ── CPU ──
             if t == HT.Cpu:
                 data["cpu"]["name"] = str(hw.Name)
-                max_freq = 0.0
+                core_freqs: list[float] = []
 
                 for s in hw.Sensors:
                     if s.Value is None:
@@ -615,8 +1282,8 @@ def read_telemetry() -> dict | None:
                             if th2 in cores_dict and v > 100:
                                 cores_dict[th2]["frequency"] = round(v, 0)
 
-                        if "Core" in n and v > max_freq:
-                            max_freq = v
+                        if "Core" in n and v > 100:
+                            core_freqs.append(v)
 
                     # Loads
                     elif s.SensorType == ST.Load:
@@ -633,16 +1300,20 @@ def read_telemetry() -> dict | None:
                                 }
                             cores_dict[cid]["load"] = round(v, 0)
 
+                # Общая частота — средняя по физическим ядрам, а не максимум:
+                # максимум почти всегда равен турбо-пределу, потому что на нём
+                # в каждый момент времени находится хотя бы одно ядро.
+                known_freqs = [fr for fr in core_freqs if fr > 100]
+                avg_freq = round(sum(known_freqs) / len(known_freqs), 0) if known_freqs else None
+
                 # Set package temp and frequency fallbacks to all threads
                 for cid, cdata in cores_dict.items():
                     if cdata["temperature"] is None and cpu_pkg_temp is not None:
                         cdata["temperature"] = cpu_pkg_temp
-                    if cdata["frequency"] is None and max_freq > 100:
-                        cdata["frequency"] = round(max_freq, 0)
-                    elif cdata["frequency"] is None:
-                        cdata["frequency"] = base_mhz
+                    if cdata["frequency"] is None:
+                        cdata["frequency"] = avg_freq if avg_freq is not None else base_mhz
 
-                data["cpu"]["frequency"] = round(max_freq, 0) if max_freq > 100 else base_mhz
+                data["cpu"]["frequency"] = avg_freq if avg_freq is not None else base_mhz
                 data["cpu"]["cores"] = [cores_dict[k] for k in sorted(cores_dict.keys())]
 
             # ── GPU ──
@@ -1473,6 +2144,8 @@ class DashKotlinApp(ctk.CTk):
         # Телеметрия опрашивается всегда, даже без подключённых клиентов:
         # окно сервера показывает те же данные, что и приложение на телефоне.
         # Клиентам рассылаем только если они есть.
+        pm_status_logged = ("", None)
+        dup_status_logged = ("", None)
         while self.server_running:
             try:
                 data = read_telemetry()
@@ -1489,6 +2162,32 @@ class DashKotlinApp(ctk.CTk):
                             self.clients.discard(ws)
 
                     self.after(0, lambda d=data: self._update_hw_ui(d))
+
+                    if _pm_status != pm_status_logged:
+                        kind, code = _pm_status
+                        if kind == "started":
+                            self._log(self._t("pm_started_log"))
+                        elif kind == "missing":
+                            self._log(self._t("pm_missing_log"))
+                        elif kind == "failed":
+                            self._log(self._t("pm_failed_log").format(code=code))
+                        elif kind == "samples":
+                            self._log(self._t("pm_samples_log").format(proc=code))
+                        elif kind == "nosamples":
+                            self._log(self._t("pm_nosamples_log"))
+                        if kind:
+                            pm_status_logged = _pm_status
+
+                    if _dup_status != dup_status_logged:
+                        kind, code = _dup_status
+                        if kind == "started":
+                            self._log(self._t("dup_started_log"))
+                        elif kind == "frames":
+                            self._log(self._t("dup_frames_log"))
+                        elif kind == "failed":
+                            self._log(self._t("dup_failed_log").format(error=code))
+                        if kind:
+                            dup_status_logged = _dup_status
             except Exception as e:
                 self._log(self._t("sensor_poll_error").format(error=e))
             await asyncio.sleep(1)
@@ -1631,6 +2330,8 @@ class DashKotlinApp(ctk.CTk):
 
     def _on_close(self):
         self.server_running = False
+        _pm_stop()
+        _dup_stop()
         if self.loop:
             self.loop.call_soon_threadsafe(self.loop.stop)
         if _computer:
@@ -1666,6 +2367,10 @@ def _load_color(val):
 # ─── Entry Point ────────────────────────────────────────────────────
 
 if __name__ == "__main__":
+    if "--fps-helper" in sys.argv:
+        _fps_helper_main()
+        sys.exit(0)
+
     if not is_admin():
         try:
             ctypes.windll.shell32.ShellExecuteW(

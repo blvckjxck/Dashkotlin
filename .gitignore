@@ -32,6 +32,7 @@ server/dist/
 server/tools/
 server/start_server.bat
 *.exe
+!server/lib/PresentMon.exe
 *.msi
 release/
 

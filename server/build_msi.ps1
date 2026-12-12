@@ -8,11 +8,11 @@
 
 .EXAMPLE
     .\build_msi.ps1
-    .\build_msi.ps1 -Version 2.2.0
+    .\build_msi.ps1 -Version 2.3.0
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "2.2.0",
+    [string]$Version = "2.3.0",
     [string]$ExePath,
     [string]$OutputPath,
     [switch]$NoDownload
@@ -26,7 +26,7 @@ $wxs       = Join-Path $serverDir "installer\DashKotlinServer.wxs"
 $buildDir  = Join-Path $serverDir "build\msi"
 
 if ($Version -notmatch '^\d+\.\d+\.\d+$') {
-    throw "Версия должна быть в формате X.Y.Z (например 2.2.0), получено: '$Version'"
+    throw "Версия должна быть в формате X.Y.Z (например 2.3.0), получено: '$Version'"
 }
 
 if (-not $ExePath) { $ExePath = Join-Path $serverDir "dist\DashKotlinServer.exe" }

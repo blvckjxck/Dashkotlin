@@ -14,8 +14,9 @@ There are two parts: a Windows server (Python, `server/`) and an Android app
 
 - CPU, GPU and RAM temperatures/load right on the dashboard, with a per-core
   breakdown for the CPU and a 60-second chart for each sensor.
-- Game FPS, frametime and 1% / 0.1% lows, taken from RTSS or MSI Afterburner
-  when a game is running.
+- Game FPS, frametime and 1% / 0.1% lows. If RTSS or MSI Afterburner is
+  running, the numbers come from there; otherwise the server captures FPS
+  itself with the bundled PresentMon — nothing extra to install.
 - Several PCs in one app, switchable with a tap. If you have more than one, a
   dashboard shows all of them at a glance.
 - A desk mode for when the phone lies on the table next to the PC: four
@@ -114,7 +115,7 @@ For a release build there is a single script that produces the MSI installer
 and the APK and puts both into `release\`:
 
 ```powershell
-.\make_release.bat -Version 2.2.0
+.\make_release.bat -Version 2.3.0
 ```
 
 ## How it works
@@ -191,6 +192,7 @@ the repo; finished files live in Releases.
 
 MIT — see [LICENSE](LICENSE). The JetBrains Mono font used for digits and the
 terminal is under the OFL 1.1 license, see `licenses/JetBrainsMono-OFL.txt`.
+FPS capture uses PresentMon by Intel (MIT, see `licenses/PresentMon-MIT.txt`).
 
 Made by [blvckjxck](https://github.com/blvckjxck). Questions and ideas are
 welcome on Discord: @blvckjxck.
