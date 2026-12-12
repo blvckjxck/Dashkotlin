@@ -28,7 +28,7 @@ import tkinter as tk
 import websockets
 
 PORT = 5069
-VERSION = "2.3"
+VERSION = "2.3.1"
 
 # ─── Localization (RU/EN) ───────────────────────────────────────────
 # Выбор языка интерфейса сервера: хранится в %APPDATA%\DashKotlin\config.json,
@@ -104,6 +104,12 @@ STRINGS = {
         "dup_started_log": "Запасной захват FPS запущен (DXGI)",
         "dup_frames_log": "Запасной захват FPS: кадры поступают",
         "dup_failed_log": "Запасной захват FPS завершился: {error}",
+        "autostart_label": "Автозапуск",
+        "autostart_enabled_log": "Автозапуск включён",
+        "autostart_disabled_log": "Автозапуск выключён",
+        "autostart_failed_log": "Не удалось изменить автозапуск",
+        "tray_open": "Открыть окно",
+        "tray_exit": "Выйти",
         "about_text": (
             "DashKotlin Server v{version}\n\n"
             "Программа отправляет телеметрию компьютера напрямую на ваш телефон: температуру "
@@ -177,6 +183,12 @@ STRINGS = {
         "dup_started_log": "Fallback FPS capture started (DXGI)",
         "dup_frames_log": "Fallback FPS capture: frames are arriving",
         "dup_failed_log": "Fallback FPS capture exited: {error}",
+        "autostart_label": "Autostart",
+        "autostart_enabled_log": "Autostart enabled",
+        "autostart_disabled_log": "Autostart disabled",
+        "autostart_failed_log": "Failed to change autostart",
+        "tray_open": "Open window",
+        "tray_exit": "Exit",
         "about_text": (
             "DashKotlin Server v{version}\n\n"
             "This program sends your PC's telemetry straight to your phone: CPU and GPU "
@@ -1594,6 +1606,213 @@ def kill_process_by_pid(pid: int, lang: str | None = None) -> dict:
         return {"pid": pid_int, "success": False, "message": str(e)}
 
 
+# ─── Автозапуск и системный трей ────────────────────────────────────
+# Автозапуск: значение в HKCU\...\Run — запись без администратора. EXE собран
+# с манифестом --uac-admin, поэтому при входе в Windows будет запрос UAC.
+# Трей: отдельное скрытое окно в собственном Win32-потоке (Shell_NotifyIcon),
+# команды главному окну передаются списком, который Tk опрашивает по таймеру.
+
+_AUTOSTART_VALUE = "DashKotlinServer"
+_AUTOSTART_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def _autostart_command() -> str:
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}"'
+    return f'"{sys.executable}" "{os.path.abspath(__file__)}"'
+
+
+def _autostart_is_enabled() -> bool:
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _AUTOSTART_KEY) as key:
+            winreg.QueryValueEx(key, _AUTOSTART_VALUE)
+        return True
+    except Exception:
+        return False
+
+
+def _autostart_set(enabled: bool) -> bool:
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _AUTOSTART_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            if enabled:
+                winreg.SetValueEx(key, _AUTOSTART_VALUE, 0, winreg.REG_SZ, _autostart_command())
+            else:
+                try:
+                    winreg.DeleteValue(key, _AUTOSTART_VALUE)
+                except FileNotFoundError:
+                    pass
+        return True
+    except Exception:
+        return False
+
+
+_WM_TRAYICON = 0x0401
+_WM_LBUTTONUP = 0x0202
+_WM_LBUTTONDBLCLK = 0x0203
+_WM_RBUTTONUP = 0x0205
+_WM_CONTEXTMENU = 0x007B
+
+
+class _NOTIFYICONDATAW(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD), ("hWnd", wintypes.HWND), ("uID", wintypes.UINT),
+        ("uFlags", wintypes.DWORD), ("uCallbackMessage", wintypes.UINT),
+        ("hIcon", wintypes.HICON),
+        ("szTip", wintypes.WCHAR * 128),
+        ("dwState", wintypes.DWORD), ("dwStateMask", wintypes.DWORD),
+        ("szInfo", wintypes.WCHAR * 256),
+        ("uTimeout", wintypes.UINT),
+        ("szInfoTitle", wintypes.WCHAR * 64),
+        ("dwInfoFlags", wintypes.DWORD),
+        ("guidItem", ctypes.c_ubyte * 16),
+        ("hBalloonIcon", wintypes.HICON),
+    ]
+
+
+class _TrayIcon:
+    """Иконка в трее в отдельном Win32-потоке; команды GUI — через список."""
+
+    def __init__(self, commands: list, texts_cb):
+        self.commands = commands
+        self._texts_cb = texts_cb  # () -> (open_text, exit_text) на текущем языке
+        self._hwnd = None
+        self._wndproc_cb = None
+        self._ready = threading.Event()
+
+    @property
+    def ok(self) -> bool:
+        return bool(self._hwnd)
+
+    def start(self):
+        threading.Thread(target=self._thread_main, daemon=True).start()
+        self._ready.wait(timeout=3)
+
+    def stop(self):
+        if self._hwnd:
+            ctypes.windll.user32.PostMessageW(self._hwnd, 0x0010, 0, 0)  # WM_CLOSE
+
+    def _thread_main(self):
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        shell32 = ctypes.windll.shell32
+        user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        user32.DefWindowProcW.restype = ctypes.c_ssize_t
+        user32.CreateWindowExW.argtypes = [
+            wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, ctypes.c_void_p,
+        ]
+        user32.CreateWindowExW.restype = wintypes.HWND
+
+        wndproc_type = ctypes.WINFUNCTYPE(
+            ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+        self._wndproc_cb = wndproc_type(self._wndproc)
+
+        class WNDCLASSW(ctypes.Structure):
+            _fields_ = [
+                ("style", wintypes.UINT), ("lpfnWndProc", wndproc_type),
+                ("cbClsExtra", ctypes.c_int), ("cbWndExtra", ctypes.c_int),
+                ("hInstance", wintypes.HINSTANCE), ("hIcon", wintypes.HICON),
+                ("hCursor", wintypes.HANDLE), ("hbrBackground", wintypes.HBRUSH),
+                ("lpszMenuName", wintypes.LPCWSTR), ("lpszClassName", wintypes.LPCWSTR),
+            ]
+
+        wc = WNDCLASSW()
+        wc.lpfnWndProc = self._wndproc_cb
+        wc.hInstance = kernel32.GetModuleHandleW(None)
+        wc.lpszClassName = "DashKotlinServerTray"
+        user32.RegisterClassW(ctypes.byref(wc))
+        hwnd = user32.CreateWindowExW(
+            0, "DashKotlinServerTray", "DashKotlinServerTray", 0, 0, 0, 0, 0,
+            None, None, wc.hInstance, None)
+        if not hwnd:
+            self._ready.set()
+            return
+        self._hwnd = hwnd
+
+        shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.c_void_p]
+        shell32.Shell_NotifyIconW.restype = wintypes.BOOL
+        nid = _NOTIFYICONDATAW()
+        nid.cbSize = ctypes.sizeof(nid)
+        nid.hWnd = hwnd
+        nid.uID = 1
+        nid.uFlags = 0x1 | 0x2 | 0x4  # NIF_MESSAGE | NIF_ICON | NIF_TIP
+        nid.uCallbackMessage = _WM_TRAYICON
+        nid.hIcon = self._load_icon()
+        nid.szTip = f"DashKotlin Server v{VERSION}"
+        shell32.Shell_NotifyIconW(0, ctypes.byref(nid))  # NIM_ADD
+        self._ready.set()
+
+        msg = wintypes.MSG()
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            user32.TranslateMessage(ctypes.byref(msg))
+            user32.DispatchMessageW(ctypes.byref(msg))
+        shell32.Shell_NotifyIconW(2, ctypes.byref(nid))  # NIM_DELETE
+        self._hwnd = None
+
+    def _load_icon(self):
+        user32 = ctypes.windll.user32
+        user32.LoadImageW.argtypes = [
+            wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+            ctypes.c_int, ctypes.c_int, wintypes.UINT,
+        ]
+        user32.LoadImageW.restype = wintypes.HICON
+        user32.LoadIconW.argtypes = [wintypes.HINSTANCE, ctypes.c_void_p]
+        user32.LoadIconW.restype = wintypes.HICON
+        for path in (resource_path("icon.ico"), os.path.join(resource_path(".."), "icon.ico")):
+            if os.path.isfile(path):
+                hicon = user32.LoadImageW(None, path, 1, 0, 0, 0x0010)  # IMAGE_ICON, LR_LOADFROMFILE
+                if hicon:
+                    return hicon
+        return user32.LoadIconW(None, ctypes.c_void_p(32512))  # IDI_APPLICATION
+
+    def _wndproc(self, hwnd, msg, wparam, lparam):
+        user32 = ctypes.windll.user32
+        try:
+            if msg == _WM_TRAYICON:
+                mouse = lparam & 0xFFFF
+                if mouse in (_WM_LBUTTONUP, _WM_LBUTTONDBLCLK):
+                    self.commands.append("restore")
+                elif mouse in (_WM_RBUTTONUP, _WM_CONTEXTMENU):
+                    self._show_menu(hwnd)
+                return 0
+            if msg == 0x0010:  # WM_CLOSE
+                user32.DestroyWindow(hwnd)
+                return 0
+            if msg == 0x0002:  # WM_DESTROY
+                user32.PostQuitMessage(0)
+                return 0
+        except Exception:
+            pass
+        return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+    def _show_menu(self, hwnd):
+        user32 = ctypes.windll.user32
+        user32.CreatePopupMenu.restype = wintypes.HMENU
+        user32.AppendMenuW.argtypes = [wintypes.HMENU, wintypes.UINT, ctypes.c_void_p, wintypes.LPCWSTR]
+        user32.TrackPopupMenu.argtypes = [
+            wintypes.HMENU, wintypes.UINT, ctypes.c_int, ctypes.c_int,
+            ctypes.c_int, wintypes.HWND, ctypes.c_void_p,
+        ]
+        user32.TrackPopupMenu.restype = wintypes.UINT
+        user32.GetCursorPos.argtypes = [ctypes.c_void_p]
+        open_text, exit_text = self._texts_cb()
+        menu = user32.CreatePopupMenu()
+        if not menu:
+            return
+        user32.AppendMenuW(menu, 0x0000, 1, open_text)  # MF_STRING
+        user32.AppendMenuW(menu, 0x0000, 2, exit_text)
+        pt = wintypes.POINT()
+        user32.GetCursorPos(ctypes.byref(pt))
+        user32.SetForegroundWindow(hwnd)
+        chosen = user32.TrackPopupMenu(menu, 0x0100 | 0x0002, pt.x, pt.y, 0, hwnd, None)  # TPM_RETURNCMD | TPM_RIGHTBUTTON
+        user32.DestroyMenu(menu)
+        if chosen == 1:
+            self.commands.append("restore")
+        elif chosen == 2:
+            self.commands.append("exit")
+
+
 # ─── GUI Application ───────────────────────────────────────────────
 
 class DashKotlinApp(ctk.CTk):
@@ -1622,10 +1841,18 @@ class DashKotlinApp(ctk.CTk):
         self.monitor_ok = False
         self.lang = _LANG
         self._log_lines: list[str] = []
+        self._tray_commands: list[str] = []
+        self._exiting = False
         self._hist: dict[str, list[float]] = {"cpu_temp": [], "gpu_temp": [], "ram_pct": [], "fps": []}
 
         self._build_ui()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._tray = _TrayIcon(
+            self._tray_commands,
+            lambda: (self._t("tray_open"), self._t("tray_exit")),
+        )
+        self._tray.start()
+        self.after(200, self._poll_tray)
 
         # Init sensors and auto-start server
         self.after(200, self._init_monitor)
@@ -1704,6 +1931,17 @@ class DashKotlinApp(ctk.CTk):
 
         btn_box = ctk.CTkFrame(ctrl, fg_color="transparent")
         btn_box.grid(row=0, column=1, sticky="e")
+
+        self.autostart_switch = ctk.CTkSwitch(
+            btn_box,
+            text=self._t("autostart_label"),
+            command=self._on_autostart_toggle,
+            onvalue=1, offvalue=0,
+            width=70,
+        )
+        self.autostart_switch.pack(side="left", padx=(4, 8))
+        if _autostart_is_enabled():
+            self.autostart_switch.select()
 
         ctk.CTkLabel(
             btn_box,
@@ -2329,9 +2567,44 @@ class DashKotlinApp(ctk.CTk):
         )
 
     def _on_close(self):
+        # Крестик сворачивает окно в трей, сервер продолжает работу.
+        # Полный выход — пункт «Выйти» в меню иконки трея.
+        if self._tray.ok:
+            self.withdraw()
+        else:
+            self._exit_app()
+
+    def _restore_from_tray(self):
+        self.deiconify()
+        self.lift()
+        try:
+            self.focus_force()
+        except Exception:
+            pass
+
+    def _poll_tray(self):
+        if self._exiting:
+            return
+        while self._tray_commands:
+            cmd = self._tray_commands.pop(0)
+            if cmd == "restore":
+                self._restore_from_tray()
+            elif cmd == "exit":
+                self._exit_app()
+                return
+        self.after(200, self._poll_tray)
+
+    def _exit_app(self):
+        if self._exiting:
+            return
+        self._exiting = True
         self.server_running = False
         _pm_stop()
         _dup_stop()
+        try:
+            self._tray.stop()
+        except Exception:
+            pass
         if self.loop:
             self.loop.call_soon_threadsafe(self.loop.stop)
         if _computer:
@@ -2340,6 +2613,18 @@ class DashKotlinApp(ctk.CTk):
             except Exception:
                 pass
         self.destroy()
+
+    def _on_autostart_toggle(self):
+        enabled = self.autostart_switch.get() == 1
+        if _autostart_set(enabled):
+            self._log(self._t("autostart_enabled_log" if enabled else "autostart_disabled_log"))
+        else:
+            # Откатить переключатель к фактическому состоянию реестра
+            if _autostart_is_enabled():
+                self.autostart_switch.select()
+            else:
+                self.autostart_switch.deselect()
+            self._log(self._t("autostart_failed_log"))
 
 
 def _temp_color(val):

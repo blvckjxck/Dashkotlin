@@ -19,6 +19,7 @@
 [CmdletBinding()]
 param(
     [string]$Version = "2.3.0",
+    [string]$ServerVersion = "2.3.1",
     [string]$MsiPath,
     [string]$ApkPath,
     [string]$OutputDir
@@ -32,10 +33,10 @@ if (-not $OutputDir) { $OutputDir = Join-Path $rootDir "release" }
 
 # ── MSI ─────────────────────────────────────────────────────────────────────
 if (-not $MsiPath) {
-    $MsiPath = Join-Path $rootDir "server\dist\DashKotlinServer-$Version-x64.msi"
+    $MsiPath = Join-Path $rootDir "server\dist\DashKotlinServer-$ServerVersion-x64.msi"
     if (-not (Test-Path $MsiPath)) {
         Write-Host "[*] MSI не найден, запуск сборки установщика..."
-        & (Join-Path $rootDir "server\build_msi.ps1") -Version $Version
+        & (Join-Path $rootDir "server\build_msi.ps1") -Version $ServerVersion
     }
 }
 if (-not (Test-Path $MsiPath)) { throw "MSI не найден: $MsiPath" }
@@ -60,7 +61,7 @@ if (-not $ApkPath -or -not (Test-Path $ApkPath)) {
 # ── Копирование ─────────────────────────────────────────────────────────────
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
-$msiDst = Join-Path $OutputDir "DashKotlinServer-$Version-x64.msi"
+$msiDst = Join-Path $OutputDir "DashKotlinServer-$ServerVersion-x64.msi"
 Copy-Item $MsiPath $msiDst -Force
 Write-Host "  + $msiDst" -ForegroundColor Green
 
@@ -73,4 +74,4 @@ if ($ApkPath) {
 Write-Host ""
 Write-Host "Релиз готов: $OutputDir"
 Write-Host "Загрузите файлы на GitHub Releases, например:"
-Write-Host "  gh release create v$Version `"$OutputDir\*`" --title `"DashKotlin $Version`" --generate-notes"
+Write-Host "  gh release create v$ServerVersion `"$OutputDir\*`" --title `"DashKotlin $ServerVersion`" --generate-notes"

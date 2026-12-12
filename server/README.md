@@ -1,4 +1,4 @@
-# DashKotlin Server v2.3
+# DashKotlin Server v2.3.1
 
 Сервер мониторинга ПК и удаленного управления для связки с Android-приложением.
 

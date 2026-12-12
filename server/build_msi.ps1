@@ -8,11 +8,11 @@
 
 .EXAMPLE
     .\build_msi.ps1
-    .\build_msi.ps1 -Version 2.3.0
+    .\build_msi.ps1 -Version 2.3.1
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "2.3.0",
+    [string]$Version = "2.3.1",
     [string]$ExePath,
     [string]$OutputPath,
     [switch]$NoDownload

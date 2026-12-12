@@ -61,7 +61,7 @@ Dashkotlin/
     ├── lib/                           # Библиотеки LibreHardwareMonitorLib.dll, HidSharp.dll
     └── dist/
         ├── DashKotlinServer.exe       # Скомпилированный автономный EXE
-        └── DashKotlinServer-2.3.0-x64.msi  # Собранный установщик
+        └── DashKotlinServer-2.3.1-x64.msi  # Собранный установщик
 ```
 
 ---
@@ -225,7 +225,7 @@ server\build_msi.bat
 
 Для подготовки файлов релиза (MSI + APK) в папку `release\`:
 ```powershell
-make_release.bat -Version 2.3.0
+make_release.bat
 ```
 
 ---

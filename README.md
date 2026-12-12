@@ -115,7 +115,7 @@ For a release build there is a single script that produces the MSI installer
 and the APK and puts both into `release\`:
 
 ```powershell
-.\make_release.bat -Version 2.3.0
+.\make_release.bat
 ```
 
 ## How it works

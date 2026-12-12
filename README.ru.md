@@ -77,7 +77,7 @@ cd android
 Для релиза есть один скрипт: он собирает MSI-установщик и APK и складывает оба файла в `release\`:
 
 ```powershell
-.\make_release.bat -Version 2.3.0
+.\make_release.bat
 ```
 
 ## Как это работает
