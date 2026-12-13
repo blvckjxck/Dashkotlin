@@ -19,7 +19,7 @@ Dashkotlin/
 ├── AGENTS.md                          # Данное руководство для агентов
 ├── README.md                          # Пользовательская документация (EN)
 ├── README.ru.md                       # Та же документация (RU)
-├── LICENSE                            # Лицензия MIT
+├── LICENSE                            # Лицензия GPL-3.0
 ├── icon.ico                           # Иконка приложения (общая для сервера и Android)
 ├── make_release.bat                   # Сборка файлов релиза (MSI + APK)
 ├── make_release.ps1                   # Логика сборки релиза

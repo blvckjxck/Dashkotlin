@@ -190,7 +190,7 @@ the repo; finished files live in Releases.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). The JetBrains Mono font used for digits and the
+GPL-3.0 — see [LICENSE](LICENSE). The JetBrains Mono font used for digits and the
 terminal is under the OFL 1.1 license, see `licenses/JetBrainsMono-OFL.txt`.
 FPS capture uses PresentMon by Intel (MIT, see `licenses/PresentMon-MIT.txt`).
 

@@ -150,6 +150,6 @@ licenses/  лицензии сторонних компонентов (шриф�
 
 ## Лицензия
 
-MIT — см. [LICENSE](LICENSE). Шрифт JetBrains Mono, который используется для цифр и терминала, распространяется по лицензии OFL 1.1, текст лежит в `licenses/JetBrainsMono-OFL.txt`. Для захвата FPS используется PresentMon компании Intel (лицензия MIT, текст — в `licenses/PresentMon-MIT.txt`).
+GPL-3.0 — см. [LICENSE](LICENSE). Шрифт JetBrains Mono, который используется для цифр и терминала, распространяется по лицензии OFL 1.1, текст лежит в `licenses/JetBrainsMono-OFL.txt`. Для захвата FPS используется PresentMon компании Intel (лицензия MIT, текст — в `licenses/PresentMon-MIT.txt`).
 
 Вопросы и идеи - в Discord: @blvckjxck.
