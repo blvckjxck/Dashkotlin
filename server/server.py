@@ -12,6 +12,9 @@ import math
 import re
 import uuid
 import struct
+import hashlib
+import hmac
+import secrets
 import asyncio
 import threading
 import subprocess
@@ -28,7 +31,7 @@ import tkinter as tk
 import websockets
 
 PORT = 5069
-VERSION = "2.3.1"
+VERSION = "2.4.0"
 
 # ─── Localization (RU/EN) ───────────────────────────────────────────
 # Выбор языка интерфейса сервера: хранится в %APPDATA%\DashKotlin\config.json,
@@ -52,23 +55,37 @@ def _config_path() -> str:
     return os.path.join(cfg_dir, "config.json")
 
 
-def _load_saved_language() -> str:
+def _load_config() -> dict:
     try:
         with open(_config_path(), encoding="utf-8") as f:
-            lang = json.load(f).get("lang")
-        if lang in ("ru", "en"):
-            return lang
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+# Единый конфиг: язык, защита PIN и т.п. Раньше язык писался отдельным
+# json.dump({"lang": ...}) и затирал бы остальные ключи, поэтому теперь
+# все настройки читаются/пишутся через _CONFIG целиком.
+_CONFIG: dict = _load_config()
+
+
+def _save_config() -> None:
+    try:
+        with open(_config_path(), "w", encoding="utf-8") as f:
+            json.dump(_CONFIG, f)
     except Exception:
         pass
-    return _system_language()
+
+
+def _load_saved_language() -> str:
+    lang = _CONFIG.get("lang")
+    return lang if lang in ("ru", "en") else _system_language()
 
 
 def _save_language(lang: str) -> None:
-    try:
-        with open(_config_path(), "w", encoding="utf-8") as f:
-            json.dump({"lang": lang}, f)
-    except Exception:
-        pass
+    _CONFIG["lang"] = lang
+    _save_config()
 
 
 _LANG = _load_saved_language()
@@ -79,6 +96,7 @@ STRINGS = {
         "status_running": "● Запущен",
         "clients": "Клиентов: {0}",
         "tab_telemetry": "Телеметрия",
+        "tab_settings": "Настройки",
         "tab_log": "Журнал событий",
         "tab_about": "О программе",
         "start": "Запустить",
@@ -152,12 +170,47 @@ STRINGS = {
         "kill_error_fallback": "Ошибка завершения (код {code})",
         "kill_timeout": "Таймаут завершения процесса PID {pid}",
         "thread_name": "Поток {n}",
+        "settings_general_title": "Общие",
+        "pin_header_label": "PIN: ",
+        "pin_title": "Защита подключения (PIN)",
+        "pin_status_random": "Случайный PIN — новый при каждом запуске сервера",
+        "pin_status_custom": "Установлен ваш собственный PIN",
+        "pin_status_off": "Защита выключена — PIN не требуется",
+        "pin_required_label": "Требовать PIN при подключении",
+        "pin_required_warning": (
+            "Менее безопасно: если защита выключена, любой в локальной сети, "
+            "кто знает IP и порт, сможет подключаться, выполнять команды "
+            "и управлять ПК без PIN."
+        ),
+        "pin_custom_label": "Свой PIN (4 цифры):",
+        "pin_set_btn": "Установить PIN",
+        "pin_random_btn": "Случайный PIN",
+        "pin_set_ok_log": "Установлен собственный PIN подключения",
+        "pin_set_invalid_log": "PIN должен быть ровно из 4 цифр",
+        "pin_random_log": "Сгенерирован новый случайный PIN",
+        "pin_on_log": "Защита подключений PIN включена",
+        "pin_off_log": "Защита подключений PIN выключена (менее безопасно)",
+        "devices_title": "Запомненные устройства",
+        "devices_empty": "Нет запомненных устройств — каждый телефон подключается по PIN",
+        "device_forget_btn": "Забыть",
+        "devices_forget_all_btn": "Забыть все устройства",
+        "device_forgot_log": "Устройство «{name}» забыто (при следующем подключении понадобится PIN)",
+        "devices_forgot_all_log": "Все запомненные устройства забыты",
+        "auth_pending_log": "Подключение без авторизации: {addr} (ожидается PIN)",
+        "auth_blocked_log": "Запрос от неавторизованного клиента {addr} ({type}) — требуется PIN",
+        "auth_ok_pin_log": "Клиент {addr} авторизован по PIN",
+        "auth_ok_token_log": "Клиент {addr} авторизован по токену устройства («{name}»)",
+        "auth_bad_token_log": "Недействительный токен устройства от {addr}",
+        "auth_wrong_log": "Неверный PIN от {addr}",
+        "auth_lockout_log": "Перебор PIN от {addr}: IP временно заблокирован на {sec} сек",
+        "auth_timeout_log": "Клиент {addr} не ввёл PIN за {sec} сек — соединение закрыто",
     },
     "en": {
         "status_stopped": "● Stopped",
         "status_running": "● Running",
         "clients": "Clients: {0}",
         "tab_telemetry": "Telemetry",
+        "tab_settings": "Settings",
         "tab_log": "Event log",
         "tab_about": "About",
         "start": "Start",
@@ -231,12 +284,205 @@ STRINGS = {
         "kill_error_fallback": "Failed to end process (code {code})",
         "kill_timeout": "Timed out ending process PID {pid}",
         "thread_name": "Thread {n}",
+        "settings_general_title": "General",
+        "pin_header_label": "PIN: ",
+        "pin_title": "Connection protection (PIN)",
+        "pin_status_random": "Random PIN — a new one on every server start",
+        "pin_status_custom": "Your own PIN is set",
+        "pin_status_off": "Protection is off — no PIN required",
+        "pin_required_label": "Require a PIN on connect",
+        "pin_required_warning": (
+            "Less secure: with protection off, anyone on the local network who "
+            "knows the IP and port can connect, run commands and control the PC "
+            "without a PIN."
+        ),
+        "pin_custom_label": "Custom PIN (4 digits):",
+        "pin_set_btn": "Set PIN",
+        "pin_random_btn": "Random PIN",
+        "pin_set_ok_log": "Custom connection PIN set",
+        "pin_set_invalid_log": "PIN must be exactly 4 digits",
+        "pin_random_log": "New random PIN generated",
+        "pin_on_log": "PIN connection protection enabled",
+        "pin_off_log": "PIN connection protection disabled (less secure)",
+        "devices_title": "Remembered devices",
+        "devices_empty": "No remembered devices — every phone connects with a PIN",
+        "device_forget_btn": "Forget",
+        "devices_forget_all_btn": "Forget all devices",
+        "device_forgot_log": "Device “{name}” forgotten (a PIN will be needed next time)",
+        "devices_forgot_all_log": "All remembered devices forgotten",
+        "auth_pending_log": "Unauthenticated connection: {addr} (waiting for PIN)",
+        "auth_blocked_log": "Request from unauthenticated client {addr} ({type}) — PIN required",
+        "auth_ok_pin_log": "Client {addr} authenticated with a PIN",
+        "auth_ok_token_log": "Client {addr} authenticated with a device token (“{name}”)",
+        "auth_bad_token_log": "Invalid device token from {addr}",
+        "auth_wrong_log": "Wrong PIN from {addr}",
+        "auth_lockout_log": "PIN guessing from {addr}: IP locked for {sec} s",
+        "auth_timeout_log": "Client {addr} did not enter a PIN within {sec} s — connection closed",
     },
 }
 
 
 def _strings(lang: str | None = None) -> dict:
     return STRINGS.get(lang or _LANG) or STRINGS["en"]
+
+
+# ─── PIN-защита подключения ─────────────────────────────────────────
+# Пока клиент не авторизован, сервер не отдаёт ему телеметрию и не выполняет
+# его команды. Авторизация — сообщением {"type": "auth", ...}:
+#   pin       — 4 цифры, показанные в окне сервера (случайные при старте
+#               или заданные пользователем), с опцией remember=true;
+#   token     — токен запомненного устройства (выдаётся после PIN+remember).
+# Свой PIN хранится в конфиге только как PBKDF2-хэш с солью, токены устройств
+# — как SHA-256 хэши в trusted_devices.json. Неверные PIN ограничиваются
+# по IP: 5 попыток за минуту — и IP заблокирован на минуту, иначе 4-значный
+# PIN перебирается за минуты. Неавторизованный сокет закрывается через 60 с.
+
+_PIN_ITERATIONS = 100_000
+_AUTH_TIMEOUT_SEC = 60
+_PIN_MAX_ATTEMPTS = 5
+_PIN_LOCKOUT_SEC = 60
+
+_devices_lock = threading.Lock()
+
+
+def _generate_random_pin() -> str:
+    return f"{secrets.randbelow(10_000):04d}"
+
+
+# Случайный PIN живёт только в памяти процесса и виден в окне сервера;
+# при каждом запуске генерируется новый.
+_pin_random: str = _generate_random_pin()
+
+
+def _devices_path() -> str:
+    return os.path.join(os.path.dirname(_config_path()), "trusted_devices.json")
+
+
+def _load_trusted_devices() -> dict:
+    try:
+        with open(_devices_path(), encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+_trusted_devices: dict = _load_trusted_devices()
+
+
+def _save_trusted_devices() -> None:
+    try:
+        with open(_devices_path(), "w", encoding="utf-8") as f:
+            json.dump(_trusted_devices, f)
+    except Exception:
+        pass
+
+
+def _pin_enabled() -> bool:
+    return bool(_CONFIG.get("pin_enabled", True))
+
+
+def _pin_custom_hash() -> dict | None:
+    custom = _CONFIG.get("pin_custom")
+    if isinstance(custom, dict) and custom.get("salt") and custom.get("hash"):
+        return custom
+    return None
+
+
+def _pin_is_custom() -> bool:
+    return _pin_custom_hash() is not None
+
+
+def _pin_hash(pin: str, salt: bytes) -> str:
+    return hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt, _PIN_ITERATIONS).hex()
+
+
+def _pin_matches(candidate: str) -> bool:
+    custom = _pin_custom_hash()
+    if custom:
+        try:
+            salt = bytes.fromhex(custom["salt"])
+        except Exception:
+            return False
+        return hmac.compare_digest(_pin_hash(candidate, salt), custom["hash"])
+    return hmac.compare_digest(candidate, _pin_random)
+
+
+def _set_custom_pin(pin: str) -> None:
+    salt = secrets.token_bytes(16)
+    _CONFIG["pin_custom"] = {"salt": salt.hex(), "hash": _pin_hash(pin, salt)}
+    _save_config()
+
+
+def _clear_custom_pin() -> None:
+    _CONFIG.pop("pin_custom", None)
+    _save_config()
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _issue_device_token(device_id: str, device_name: str) -> str:
+    token = secrets.token_hex(32)
+    now = int(time.time() * 1000)
+    with _devices_lock:
+        _trusted_devices[device_id] = {
+            "name": device_name or device_id,
+            "tokenHash": _token_hash(token),
+            "createdAt": now,
+            "lastSeenAt": now,
+        }
+        _save_trusted_devices()
+    return token
+
+
+def _check_device_token(device_id: str, token: str) -> bool:
+    with _devices_lock:
+        dev = _trusted_devices.get(device_id)
+        if not dev or not dev.get("tokenHash"):
+            return False
+        if not hmac.compare_digest(_token_hash(token), dev["tokenHash"]):
+            return False
+        dev["lastSeenAt"] = int(time.time() * 1000)
+        _save_trusted_devices()
+        return True
+
+
+def _forget_device(device_id: str) -> None:
+    with _devices_lock:
+        if _trusted_devices.pop(device_id, None) is not None:
+            _save_trusted_devices()
+
+
+_pin_attempts: dict[str, list[float]] = {}
+_pin_locked_until: dict[str, float] = {}
+
+
+def _pin_lock_remaining(ip: str) -> float:
+    remaining = _pin_locked_until.get(ip, 0.0) - time.monotonic()
+    if remaining <= 0:
+        _pin_locked_until.pop(ip, None)
+        return 0.0
+    return remaining
+
+
+def _pin_record_failure(ip: str) -> float:
+    """Зафиксировать неверный PIN; вернуть длительность блокировки (0 — нет)."""
+    now = time.monotonic()
+    attempts = [t for t in _pin_attempts.get(ip, []) if now - t < 60]
+    attempts.append(now)
+    _pin_attempts[ip] = attempts
+    if len(attempts) >= _PIN_MAX_ATTEMPTS:
+        _pin_locked_until[ip] = now + _PIN_LOCKOUT_SEC
+        return float(_PIN_LOCKOUT_SEC)
+    return 0.0
+
+
+def _pin_record_success(ip: str) -> None:
+    _pin_attempts.pop(ip, None)
+    _pin_locked_until.pop(ip, None)
+
 
 # ─── Helpers ────────────────────────────────────────────────────────
 
@@ -1836,6 +2082,8 @@ class DashKotlinApp(ctk.CTk):
         ctk.set_default_color_theme("blue")
 
         self.clients: set = set()
+        self.authed_clients: set = set()
+        self._auth_tasks: dict = {}
         self.server_running = False
         self.loop: asyncio.AbstractEventLoop | None = None
         self.monitor_ok = False
@@ -1929,34 +2177,23 @@ class DashKotlinApp(ctk.CTk):
         self.mac_entry.configure(state="readonly")
         self.mac_entry.pack(side="left", padx=(0, 8), pady=6)
 
+        # Текущий PIN виден сразу в шапке: он понадобится при вводе на телефоне
+        ctk.CTkLabel(
+            ip_box,
+            text=self._t("pin_header_label"),
+            font=ctk.CTkFont(size=13)
+        ).pack(side="left", padx=(2, 0), pady=6)
+
+        self.pin_header_lbl = ctk.CTkLabel(
+            ip_box,
+            text="----",
+            font=ctk.CTkFont(family="Consolas", size=15, weight="bold"),
+            text_color="#FFCA28",
+        )
+        self.pin_header_lbl.pack(side="left", padx=(0, 8), pady=6)
+
         btn_box = ctk.CTkFrame(ctrl, fg_color="transparent")
         btn_box.grid(row=0, column=1, sticky="e")
-
-        self.autostart_switch = ctk.CTkSwitch(
-            btn_box,
-            text=self._t("autostart_label"),
-            command=self._on_autostart_toggle,
-            onvalue=1, offvalue=0,
-            width=70,
-        )
-        self.autostart_switch.pack(side="left", padx=(4, 8))
-        if _autostart_is_enabled():
-            self.autostart_switch.select()
-
-        ctk.CTkLabel(
-            btn_box,
-            text=self._t("language_label"),
-            font=ctk.CTkFont(size=13)
-        ).pack(side="left", padx=(8, 2))
-
-        self.lang_btn = ctk.CTkSegmentedButton(
-            btn_box,
-            values=["Русский", "English"],
-            command=self._on_language_change,
-            width=170
-        )
-        self.lang_btn.pack(side="left", padx=4)
-        self.lang_btn.set("Русский" if self.lang == "ru" else "English")
 
         self.start_btn = ctk.CTkButton(
             btn_box,
@@ -1984,6 +2221,7 @@ class DashKotlinApp(ctk.CTk):
         self.tabview.grid(row=2, column=0, sticky="nsew", padx=16, pady=(0, 8))
 
         tab_hw = self.tabview.add(self._t("tab_telemetry"))
+        tab_settings = self.tabview.add(self._t("tab_settings"))
         tab_log = self.tabview.add(self._t("tab_log"))
         tab_help = self.tabview.add(self._t("tab_about"))
 
@@ -2133,6 +2371,125 @@ class DashKotlinApp(ctk.CTk):
         )
         self.log_text.pack(fill="both", expand=True)
 
+        # ── Settings Tab ──
+        tab_settings.grid_columnconfigure(0, weight=1)
+        tab_settings.grid_rowconfigure(0, weight=1)
+        set_scroll = ctk.CTkScrollableFrame(tab_settings)
+        set_scroll.grid(row=0, column=0, sticky="nsew")
+        set_scroll.grid_columnconfigure(1, weight=1)
+        set_row = 0
+
+        def _set_title(text: str):
+            nonlocal set_row
+            ctk.CTkLabel(
+                set_scroll, text=text,
+                font=ctk.CTkFont(size=16, weight="bold"), text_color="#80CBC4",
+            ).grid(row=set_row, column=0, columnspan=3, padx=12, pady=(14, 8), sticky="w")
+            set_row += 1
+
+        # Общие: язык и автозапуск (раньше жили в верхней панели)
+        _set_title(self._t("settings_general_title"))
+
+        ctk.CTkLabel(
+            set_scroll, text=self._t("language_label"), font=ctk.CTkFont(size=13),
+        ).grid(row=set_row, column=0, padx=12, pady=6, sticky="w")
+
+        self.lang_btn = ctk.CTkSegmentedButton(
+            set_scroll,
+            values=["Русский", "English"],
+            command=self._on_language_change,
+            width=170,
+        )
+        self.lang_btn.grid(row=set_row, column=1, padx=4, pady=6, sticky="w")
+        self.lang_btn.set("Русский" if self.lang == "ru" else "English")
+        set_row += 1
+
+        self.autostart_switch = ctk.CTkSwitch(
+            set_scroll,
+            text=self._t("autostart_label"),
+            command=self._on_autostart_toggle,
+            onvalue=1, offvalue=0,
+            width=70,
+        )
+        self.autostart_switch.grid(row=set_row, column=0, columnspan=2, padx=12, pady=6, sticky="w")
+        if _autostart_is_enabled():
+            self.autostart_switch.select()
+        set_row += 1
+
+        # PIN-защита подключения
+        _set_title(self._t("pin_title"))
+
+        self.pin_status_lbl = ctk.CTkLabel(
+            set_scroll, text="", font=ctk.CTkFont(size=13), text_color="gray",
+        )
+        self.pin_status_lbl.grid(row=set_row, column=0, columnspan=3, padx=12, pady=(0, 2), sticky="w")
+        set_row += 1
+
+        self.pin_big_lbl = ctk.CTkLabel(
+            set_scroll, text="----",
+            font=ctk.CTkFont(family="Consolas", size=36, weight="bold"),
+            text_color="#FFCA28",
+        )
+        self.pin_big_lbl.grid(row=set_row, column=0, columnspan=3, padx=12, pady=(0, 8), sticky="w")
+        set_row += 1
+
+        self.pin_switch = ctk.CTkSwitch(
+            set_scroll,
+            text=self._t("pin_required_label"),
+            command=self._on_pin_toggle,
+            onvalue=1, offvalue=0,
+            width=70,
+        )
+        self.pin_switch.grid(row=set_row, column=0, columnspan=3, padx=12, pady=4, sticky="w")
+        set_row += 1
+
+        self.pin_warning_lbl = ctk.CTkLabel(
+            set_scroll,
+            text=self._t("pin_required_warning"),
+            font=ctk.CTkFont(size=12),
+            text_color="#FF9800",
+            justify="left",
+            wraplength=640,
+        )
+        self.pin_warning_lbl.grid(row=set_row, column=0, columnspan=3, padx=12, pady=(0, 6), sticky="w")
+        set_row += 1
+
+        pin_row = ctk.CTkFrame(set_scroll, fg_color="transparent")
+        pin_row.grid(row=set_row, column=0, columnspan=3, padx=12, pady=6, sticky="w")
+        set_row += 1
+
+        ctk.CTkLabel(pin_row, text=self._t("pin_custom_label"), font=ctk.CTkFont(size=13)).pack(side="left", padx=(0, 6))
+        self.pin_entry = ctk.CTkEntry(
+            pin_row, width=90,
+            font=ctk.CTkFont(family="Consolas", size=15, weight="bold"),
+            justify="center",
+        )
+        self.pin_entry.pack(side="left", padx=4)
+        self.pin_set_btn = ctk.CTkButton(
+            pin_row, text=self._t("pin_set_btn"), width=130, command=self._on_pin_set,
+        )
+        self.pin_set_btn.pack(side="left", padx=4)
+        self.pin_random_btn = ctk.CTkButton(
+            pin_row, text=self._t("pin_random_btn"), width=130,
+            fg_color="#607D8B", hover_color="#455A64", command=self._on_pin_random,
+        )
+        self.pin_random_btn.pack(side="left", padx=4)
+        self.pin_entry.bind("<Return>", lambda _e: self._on_pin_set())
+
+        # Запомненные устройства
+        _set_title(self._t("devices_title"))
+
+        self.devices_box = ctk.CTkFrame(set_scroll, fg_color="transparent")
+        self.devices_box.grid(row=set_row, column=0, columnspan=3, padx=12, pady=(0, 6), sticky="ew")
+        set_row += 1
+
+        self.devices_forget_all_btn = ctk.CTkButton(
+            set_scroll, text=self._t("devices_forget_all_btn"), width=200,
+            fg_color="#B71C1C", hover_color="#8E0000", command=self._on_forget_all_devices,
+        )
+        self.devices_forget_all_btn.grid(row=set_row, column=0, columnspan=3, padx=12, pady=(0, 12), sticky="w")
+        set_row += 1
+
         # ── Help Tab ──
         help_box = ctk.CTkFrame(tab_help, fg_color="transparent")
         help_box.pack(fill="both", expand=True, padx=16, pady=16)
@@ -2189,6 +2546,9 @@ class DashKotlinApp(ctk.CTk):
         admin_color = "#4CAF50" if is_admin() else "#FF9800"
         ctk.CTkLabel(footer, text=admin_text, text_color=admin_color, font=ctk.CTkFont(size=11)).pack(side="left")
         ctk.CTkLabel(footer, text=f"Python {sys.version.split()[0]}", font=ctk.CTkFont(size=11), text_color="gray").pack(side="right")
+
+        self._refresh_pin_ui()
+        self._refresh_devices_ui()
 
     # ── Logging ──
 
@@ -2304,23 +2664,60 @@ class DashKotlinApp(ctk.CTk):
                     await asyncio.sleep(0.5)
             finally:
                 broadcast_task.cancel()
+                for task in self._auth_tasks.values():
+                    task.cancel()
+                self._auth_tasks.clear()
                 for ws in list(self.clients):
                     await ws.close()
                 self.clients.clear()
+                self.authed_clients.clear()
 
-    async def _ws_handler(self, ws):
-        remote = ws.remote_address
-        addr = f"{remote[0]}:{remote[1]}" if remote else self._t("client_word")
-        self.clients.add(ws)
-        self._log(self._t("client_connected").format(addr=addr))
-        self.after(0, self._update_clients_ui)
-
+    async def _send_telemetry(self, ws):
         try:
             initial_data = read_telemetry()
             if initial_data:
                 await ws.send(json.dumps({"type": "telemetry", "data": initial_data}))
         except Exception:
             pass
+
+    def _mark_authenticated(self, ws):
+        self.authed_clients.add(ws)
+        task = self._auth_tasks.pop(ws, None)
+        if task:
+            task.cancel()
+        self.after(0, self._update_clients_ui)
+
+    async def _auth_timeout(self, ws, addr):
+        try:
+            await asyncio.sleep(_AUTH_TIMEOUT_SEC)
+        except asyncio.CancelledError:
+            return
+        if ws in self.clients and ws not in self.authed_clients:
+            self._log(self._t("auth_timeout_log").format(addr=addr, sec=_AUTH_TIMEOUT_SEC))
+            try:
+                await ws.close(code=4002, reason="PIN timeout")
+            except Exception:
+                pass
+
+    async def _ws_handler(self, ws):
+        remote = ws.remote_address
+        addr = f"{remote[0]}:{remote[1]}" if remote else self._t("client_word")
+        self.clients.add(ws)
+
+        if _pin_enabled():
+            # До авторизации ничего не отдаём: ни телеметрии, ни выполнения команд
+            self._log(self._t("auth_pending_log").format(addr=addr))
+            try:
+                await ws.send(json.dumps({"type": "auth_required"}))
+            except Exception:
+                pass
+            self._auth_tasks[ws] = asyncio.create_task(self._auth_timeout(ws, addr))
+        else:
+            self.authed_clients.add(ws)
+            self._log(self._t("client_connected").format(addr=addr))
+            await self._send_telemetry(ws)
+
+        self.after(0, self._update_clients_ui)
 
         try:
             async for raw in ws:
@@ -2330,9 +2727,78 @@ class DashKotlinApp(ctk.CTk):
         except Exception as e:
             self._log(self._t("conn_error_log").format(addr=addr, error=e))
         finally:
+            was_authed = ws in self.authed_clients
             self.clients.discard(ws)
-            self._log(self._t("client_disconnected").format(addr=addr))
+            self.authed_clients.discard(ws)
+            task = self._auth_tasks.pop(ws, None)
+            if task:
+                task.cancel()
+            if was_authed:
+                self._log(self._t("client_disconnected").format(addr=addr))
             self.after(0, self._update_clients_ui)
+
+    async def _handle_auth(self, ws, msg, addr):
+        remote = ws.remote_address
+        ip = remote[0] if remote else addr
+
+        if ws in self.authed_clients:
+            await ws.send(json.dumps({"type": "auth_result", "success": True}))
+            return
+
+        if not _pin_enabled():
+            self._mark_authenticated(ws)
+            await ws.send(json.dumps({"type": "auth_result", "success": True}))
+            await self._send_telemetry(ws)
+            return
+
+        token = str(msg.get("token") or "")
+        device_id = str(msg.get("deviceId") or "")
+        if token:
+            if device_id and _check_device_token(device_id, token):
+                self._mark_authenticated(ws)
+                name = (_trusted_devices.get(device_id) or {}).get("name", device_id)
+                self._log(self._t("auth_ok_token_log").format(addr=addr, name=name))
+                self.after(0, self._refresh_devices_ui)
+                await ws.send(json.dumps({"type": "auth_result", "success": True}))
+                await self._send_telemetry(ws)
+            else:
+                self._log(self._t("auth_bad_token_log").format(addr=addr))
+                await ws.send(json.dumps(
+                    {"type": "auth_result", "success": False, "reason": "token_invalid"}))
+            return
+
+        remaining = _pin_lock_remaining(ip)
+        if remaining > 0:
+            await ws.send(json.dumps({
+                "type": "auth_result", "success": False,
+                "reason": "too_many_attempts", "retryAfterSec": int(remaining) + 1,
+            }))
+            return
+
+        pin = str(msg.get("pin") or "").strip()
+        if re.fullmatch(r"\d{4}", pin) and _pin_matches(pin):
+            _pin_record_success(ip)
+            self._mark_authenticated(ws)
+            self._log(self._t("auth_ok_pin_log").format(addr=addr))
+            result = {"type": "auth_result", "success": True}
+            if msg.get("remember") and device_id:
+                result["token"] = _issue_device_token(
+                    device_id, str(msg.get("deviceName") or device_id))
+                self.after(0, self._refresh_devices_ui)
+            await ws.send(json.dumps(result))
+            await self._send_telemetry(ws)
+        else:
+            lock_for = _pin_record_failure(ip)
+            self._log(self._t("auth_wrong_log").format(addr=addr))
+            if lock_for > 0:
+                self._log(self._t("auth_lockout_log").format(addr=addr, sec=int(lock_for)))
+                reason = "too_many_attempts"
+            else:
+                reason = "wrong_pin"
+            await ws.send(json.dumps({
+                "type": "auth_result", "success": False,
+                "reason": reason, "retryAfterSec": int(lock_for),
+            }))
 
     async def _handle_client_message(self, ws, raw: str, addr: str):
         try:
@@ -2342,6 +2808,18 @@ class DashKotlinApp(ctk.CTk):
 
         msg_type = msg.get("type", "")
         lang = msg.get("lang") if msg.get("lang") in STRINGS else self.lang
+
+        if msg_type == "auth":
+            await self._handle_auth(ws, msg, addr)
+            return
+
+        if ws not in self.authed_clients:
+            self._log(self._t("auth_blocked_log").format(addr=addr, type=msg_type or "?"))
+            try:
+                await ws.send(json.dumps({"type": "auth_required"}))
+            except Exception:
+                pass
+            return
 
         if msg_type == "exec":
             shell = msg.get("shell", "cmd")
@@ -2388,16 +2866,16 @@ class DashKotlinApp(ctk.CTk):
             try:
                 data = read_telemetry()
                 if data:
-                    if self.clients:
+                    if self.authed_clients:
                         msg = json.dumps({"type": "telemetry", "data": data})
                         dead = []
-                        for ws in list(self.clients):
+                        for ws in list(self.authed_clients):
                             try:
                                 await ws.send(msg)
                             except Exception:
                                 dead.append(ws)
                         for ws in dead:
-                            self.clients.discard(ws)
+                            self.authed_clients.discard(ws)
 
                     self.after(0, lambda d=data: self._update_hw_ui(d))
 
@@ -2433,7 +2911,8 @@ class DashKotlinApp(ctk.CTk):
     # ── GUI Updates ──
 
     def _update_clients_ui(self):
-        self.clients_label.configure(text=self._t("clients").format(len(self.clients)))
+        # В шапке считаем только авторизованных: ожидающие PIN ещё не клиенты
+        self.clients_label.configure(text=self._t("clients").format(len(self.authed_clients)))
 
     def _push_hist(self, key: str, value):
         if value is None:
@@ -2625,6 +3104,122 @@ class DashKotlinApp(ctk.CTk):
             else:
                 self.autostart_switch.deselect()
             self._log(self._t("autostart_failed_log"))
+
+    # ── PIN Settings ──
+
+    def _refresh_pin_ui(self):
+        enabled = _pin_enabled()
+        custom = _pin_is_custom()
+        if not enabled:
+            shown, status = "----", self._t("pin_status_off")
+            header = "—"
+        elif custom:
+            shown, status = "••••", self._t("pin_status_custom")
+            header = "••••"
+        else:
+            shown, status = _pin_random, self._t("pin_status_random")
+            header = _pin_random
+        self.pin_header_lbl.configure(text=header)
+        self.pin_big_lbl.configure(text=shown)
+        self.pin_status_lbl.configure(text=status)
+        if enabled:
+            self.pin_switch.select()
+            self.pin_warning_lbl.grid_remove()
+            self.pin_entry.configure(state="normal")
+            self.pin_set_btn.configure(state="normal")
+            self.pin_random_btn.configure(state="normal")
+        else:
+            self.pin_switch.deselect()
+            self.pin_warning_lbl.grid()
+            self.pin_entry.configure(state="disabled")
+            self.pin_set_btn.configure(state="disabled")
+            self.pin_random_btn.configure(state="disabled")
+
+    def _refresh_devices_ui(self):
+        for child in self.devices_box.winfo_children():
+            child.destroy()
+        if not _trusted_devices:
+            ctk.CTkLabel(
+                self.devices_box, text=self._t("devices_empty"),
+                font=ctk.CTkFont(size=12), text_color="gray",
+            ).pack(anchor="w", pady=2)
+            self.devices_forget_all_btn.configure(state="disabled")
+            return
+        self.devices_forget_all_btn.configure(state="normal")
+        ordered = sorted(
+            _trusted_devices.items(),
+            key=lambda kv: kv[1].get("lastSeenAt", 0), reverse=True,
+        )
+        for device_id, dev in ordered:
+            row = ctk.CTkFrame(self.devices_box, fg_color="transparent")
+            row.pack(fill="x", pady=2)
+            last_seen = dev.get("lastSeenAt") or 0
+            seen_text = (
+                datetime.fromtimestamp(last_seen / 1000).strftime("%d.%m.%Y %H:%M")
+                if last_seen else ""
+            )
+            label = dev.get("name") or device_id
+            if seen_text:
+                label = f"{label}  ({seen_text})"
+            ctk.CTkLabel(row, text=label, font=ctk.CTkFont(size=13)).pack(side="left", padx=(0, 8))
+            ctk.CTkButton(
+                row, text=self._t("device_forget_btn"), width=90,
+                fg_color="#607D8B", hover_color="#455A64",
+                command=lambda did=device_id: self._on_forget_device(did),
+            ).pack(side="left")
+
+    def _on_pin_toggle(self):
+        global _pin_random
+        enabled = self.pin_switch.get() == 1
+        _CONFIG["pin_enabled"] = enabled
+        _save_config()
+        if enabled:
+            if _pin_is_custom():
+                pass  # действует сохранённый свой PIN
+            else:
+                _pin_random = _generate_random_pin()
+            self._log(self._t("pin_on_log"))
+        else:
+            self._log(self._t("pin_off_log"))
+            # Ожидающие сокеты сразу получают доступ (защита выключена)
+            for ws in list(self.clients):
+                self.authed_clients.add(ws)
+                task = self._auth_tasks.pop(ws, None)
+                if task:
+                    task.cancel()
+            self.after(0, self._update_clients_ui)
+        self._refresh_pin_ui()
+
+    def _on_pin_set(self):
+        pin = self.pin_entry.get().strip()
+        if not re.fullmatch(r"\d{4}", pin):
+            self._log(self._t("pin_set_invalid_log"))
+            return
+        _set_custom_pin(pin)
+        self.pin_entry.delete(0, "end")
+        self._log(self._t("pin_set_ok_log"))
+        self._refresh_pin_ui()
+
+    def _on_pin_random(self):
+        global _pin_random
+        _pin_random = _generate_random_pin()
+        _clear_custom_pin()
+        self._log(self._t("pin_random_log"))
+        self._refresh_pin_ui()
+
+    def _on_forget_device(self, device_id: str):
+        dev = _trusted_devices.get(device_id) or {}
+        name = dev.get("name") or device_id
+        _forget_device(device_id)
+        self._log(self._t("device_forgot_log").format(name=name))
+        self._refresh_devices_ui()
+
+    def _on_forget_all_devices(self):
+        with _devices_lock:
+            _trusted_devices.clear()
+            _save_trusted_devices()
+        self._log(self._t("devices_forgot_all_log"))
+        self._refresh_devices_ui()
 
 
 def _temp_color(val):

@@ -61,7 +61,7 @@ Dashkotlin/
     ├── lib/                           # Библиотеки LibreHardwareMonitorLib.dll, HidSharp.dll
     └── dist/
         ├── DashKotlinServer.exe       # Скомпилированный автономный EXE
-        └── DashKotlinServer-2.3.1-x64.msi  # Собранный установщик
+        └── DashKotlinServer-2.4.0-x64.msi  # Собранный установщик
 ```
 
 ---
@@ -153,6 +153,13 @@ Dashkotlin/
   "action": "lock" // "restart" | "shutdown" | "cancel_shutdown"
 }
 ```
+
+#### В. Авторизация (`type: "auth"`) — обязательна до любых других запросов
+```json
+{ "type": "auth", "pin": "1234", "remember": true, "deviceId": "<uuid>", "deviceName": "Pixel 8" }
+{ "type": "auth", "token": "<hex>", "deviceId": "<uuid>" }
+```
+Сервер при включённом PIN (`pin_enabled` в конфиге, по умолчанию вкл.) шлёт новому сокету `{"type":"auth_required"}`, телеметрию не отдаёт и команды не выполняет (`_handle_client_message` режет всё, кроме `auth`, пока сокет не в `authed_clients`), а через 60 с закрывает неавторизованный сокет. Ответ — `{"type":"auth_result","success":bool,"reason":"wrong_pin"|"too_many_attempts"|"token_invalid","retryAfterSec":N}`; при `remember=true` в ответе приходит `token` (сервер хранит только SHA-256 хэш в `%APPDATA%\DashKotlin\trusted_devices.json`, телефон хранит токен в поле `authToken` профиля). PIN случайный при каждом старте (`_pin_random`, виден в шапке окна и во вкладке «Настройки») или свой из настроек (в конфиге только PBKDF2-хэш с солью). Неверные PIN: 5 попыток с IP за минуту → блокировка IP на 60 с. Настройка «PIN выключен» — менее безопасно, любой с IP+портом подключается сразу.
 
 ---
 

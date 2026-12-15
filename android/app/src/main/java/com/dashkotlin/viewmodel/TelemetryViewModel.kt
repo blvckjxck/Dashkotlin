@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import android.os.Build
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -32,7 +33,11 @@ data class PcConnectionState(
     val gpuLoadHistory: List<Float> = emptyList(),
     val cpuFreqHistory: List<Float> = emptyList(),
     val processes: List<ProcessInfo> = emptyList(),
-    val processesUpdatedAt: Long = 0L
+    val processesUpdatedAt: Long = 0L,
+    /** Сервер ждёт PIN: сокет открыт, но телеметрии ещё нет. */
+    val needsPin: Boolean = false,
+    /** Локализованная ошибка PIN/токена для диалога ввода. */
+    val pinErrorMsg: String? = null
 ) {
     val isConnected: Boolean get() = connectionState == ConnectionState.CONNECTED
     val isConnecting: Boolean get() = connectionState == ConnectionState.CONNECTING
@@ -302,7 +307,11 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
 
             // Set state to CONNECTING immediately for responsive UI
             val currentConn = _pcConnections.value[pcId] ?: PcConnectionState(pcId = pcId)
-            _pcConnections.value = _pcConnections.value + (pcId to currentConn.copy(connectionState = ConnectionState.CONNECTING))
+            _pcConnections.value = _pcConnections.value + (pcId to currentConn.copy(
+                connectionState = ConnectionState.CONNECTING,
+                needsPin = false,
+                pinErrorMsg = null
+            ))
 
             // Clean up existing client if present
             webSocketClients.remove(pcId)?.disconnect()
@@ -310,20 +319,44 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
             val client = TelemetryWebSocketClient(
                 onMessage = { msg -> handleIncomingMessage(pcId, msg) },
                 onConnected = {
-                    val conn = (_pcConnections.value[pcId] ?: PcConnectionState(pcId = pcId))
-                        .copy(connectionState = ConnectionState.CONNECTED)
-                    _pcConnections.value = _pcConnections.value + (pcId to conn)
-                    viewModelScope.launch { pcRepo.updateLastConnected(pcId) }
+                    // Сокет открыт — это ещё не авторизация: CONNECTED выставляем
+                    // только после auth_result/телеметрии. Если устройство запомнено,
+                    // сразу предъявляем токен. Если токена нет — диалог PIN показываем
+                    // сразу, не дожидаясь auth_required: сервер без PIN (или старый)
+                    // пришлёт телеметрию, и needsPin сам сбросится в её обработчике,
+                    // а с PIN-сервером диалог просто подтвердится сообщением auth_required.
+                    val prof = profiles.value.find { it.id == pcId }
+                    if (prof != null && prof.authToken.isNotBlank()) {
+                        val req = AuthRequest(
+                            token = prof.authToken,
+                            deviceId = prof.id,
+                            deviceName = deviceName(),
+                            lang = uiLanguage.value.code
+                        )
+                        webSocketClients[pcId]?.send(gson.toJson(req))
+                    } else {
+                        val conn = (_pcConnections.value[pcId]
+                            ?: PcConnectionState(pcId = pcId, connectionState = ConnectionState.CONNECTING))
+                        _pcConnections.value = _pcConnections.value + (pcId to conn.copy(needsPin = true))
+                    }
                 },
                 onDisconnected = {
                     val conn = (_pcConnections.value[pcId] ?: PcConnectionState(pcId = pcId))
-                        .copy(connectionState = ConnectionState.DISCONNECTED)
+                        .copy(
+                            connectionState = ConnectionState.DISCONNECTED,
+                            needsPin = false,
+                            pinErrorMsg = null
+                        )
                     _pcConnections.value = _pcConnections.value + (pcId to conn)
                 },
                 onError = { error ->
                     _errorMessage.value = error
                     val conn = (_pcConnections.value[pcId] ?: PcConnectionState(pcId = pcId))
-                        .copy(connectionState = ConnectionState.DISCONNECTED)
+                        .copy(
+                            connectionState = ConnectionState.DISCONNECTED,
+                            needsPin = false,
+                            pinErrorMsg = null
+                        )
                     _pcConnections.value = _pcConnections.value + (pcId to conn)
                 },
                 languageProvider = { uiLanguage.value }
@@ -337,8 +370,43 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         val client = webSocketClients.remove(pcId)
         client?.disconnect()
         val conn = (_pcConnections.value[pcId] ?: PcConnectionState(pcId = pcId))
-            .copy(connectionState = ConnectionState.DISCONNECTED)
+            .copy(
+                connectionState = ConnectionState.DISCONNECTED,
+                needsPin = false,
+                pinErrorMsg = null
+            )
         _pcConnections.value = _pcConnections.value + (pcId to conn)
+    }
+
+    private fun deviceName(): String =
+        "${Build.MANUFACTURER ?: ""} ${Build.MODEL ?: ""}".trim().ifBlank { "Android" }
+
+    /** Отправить PIN от пользователя; remember — запомнить устройство токеном. */
+    fun submitPin(pcId: String, pin: String, remember: Boolean) {
+        val trimmed = pin.trim()
+        if (trimmed.length != 4) return
+        val conn = _pcConnections.value[pcId] ?: return
+        _pcConnections.value = _pcConnections.value + (pcId to conn.copy(pinErrorMsg = null))
+        val req = AuthRequest(
+            pin = trimmed,
+            deviceId = pcId,
+            deviceName = deviceName(),
+            remember = remember,
+            lang = uiLanguage.value.code
+        )
+        webSocketClients[pcId]?.send(gson.toJson(req))
+    }
+
+    /** Отмена ввода PIN — явное отключение без автопереподключения. */
+    fun cancelPin(pcId: String) {
+        disconnectPc(pcId)
+    }
+
+    fun clearPinError(pcId: String) {
+        val conn = _pcConnections.value[pcId] ?: return
+        if (conn.pinErrorMsg != null) {
+            _pcConnections.value = _pcConnections.value + (pcId to conn.copy(pinErrorMsg = null))
+        }
     }
 
     // ── Message Handling per PC ───────────────────────────────────────
@@ -349,11 +417,60 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
             val currentConn = _pcConnections.value[pcId] ?: PcConnectionState(pcId = pcId, connectionState = ConnectionState.CONNECTED)
 
             when (packet.type) {
+                "auth_required" -> {
+                    val final = currentConn.copy(
+                        connectionState = ConnectionState.CONNECTING,
+                        needsPin = true
+                    )
+                    _pcConnections.value = _pcConnections.value + (pcId to final)
+                }
+                "auth_result" -> {
+                    if (packet.success == true) {
+                        val token = packet.token
+                        if (!token.isNullOrBlank()) {
+                            // Только атомарная правка: перезапись снимка профиля
+                            // могла затереть токен параллельной записью MAC.
+                            viewModelScope.launch {
+                                pcRepo.updateProfileTransform(pcId) { it.copy(authToken = token) }
+                            }
+                        }
+                        val final = currentConn.copy(
+                            connectionState = ConnectionState.CONNECTED,
+                            needsPin = false,
+                            pinErrorMsg = null
+                        )
+                        _pcConnections.value = _pcConnections.value + (pcId to final)
+                        viewModelScope.launch { pcRepo.updateLastConnected(pcId) }
+                    } else {
+                        val s = strings()
+                        val errMsg = when (packet.reason) {
+                            "too_many_attempts" -> s.fmt(
+                                s.pinTooManyAttempts, packet.retryAfterSec ?: 60
+                            )
+                            "token_invalid" -> {
+                                // Токен больше не доверен — забываем его и просим PIN
+                                viewModelScope.launch {
+                                    pcRepo.updateProfileTransform(pcId) { it.copy(authToken = "") }
+                                }
+                                s.pinExpired
+                            }
+                            else -> s.pinWrong
+                        }
+                        val final = currentConn.copy(
+                            connectionState = ConnectionState.CONNECTING,
+                            needsPin = true,
+                            pinErrorMsg = errMsg
+                        )
+                        _pcConnections.value = _pcConnections.value + (pcId to final)
+                    }
+                }
                 "telemetry" -> {
                     packet.data?.let { data ->
                         val h = updateHistories(currentConn, data)
                         val final = currentConn.copy(
                             connectionState = ConnectionState.CONNECTED,
+                            needsPin = false,
+                            pinErrorMsg = null,
                             telemetry = data,
                             cpuTempHistory = h.cpuTempHistory,
                             gpuTempHistory = h.gpuTempHistory,
@@ -363,13 +480,19 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                         _pcConnections.value = _pcConnections.value + (pcId to final)
 
-                        // Auto-learn MAC address from telemetry for WoL
+                        // Auto-learn MAC address from telemetry for WoL.
+                        // Атомарная правка текущего сохранённого профиля: снимок из
+                        // profiles.value мог не включать только что выданный токен,
+                        // и перезапись им затирала authToken (баг «помнить устройство»).
                         data.macAddress?.let { mac ->
                             if (mac.isNotBlank() && mac != "00:00:00:00:00:00") {
-                                val prof = profiles.value.find { it.id == pcId }
-                                if (prof != null && (prof.macAddress.isBlank() || prof.macAddress != mac)) {
-                                    viewModelScope.launch {
-                                        pcRepo.updateProfile(prof.copy(macAddress = mac))
+                                viewModelScope.launch {
+                                    pcRepo.updateProfileTransform(pcId) { cur ->
+                                        if (cur.macAddress.isBlank() || cur.macAddress != mac) {
+                                            cur.copy(macAddress = mac)
+                                        } else {
+                                            cur
+                                        }
                                     }
                                 }
                             }
@@ -394,6 +517,8 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
                     _isLoadingProcesses.value = false
                     val final = currentConn.copy(
                         connectionState = ConnectionState.CONNECTED,
+                        needsPin = false,
+                        pinErrorMsg = null,
                         processes = packet.processes ?: emptyList(),
                         processesUpdatedAt = packet.timestamp ?: System.currentTimeMillis()
                     )
@@ -414,6 +539,8 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
                         val h = updateHistories(currentConn, direct)
                         val final = currentConn.copy(
                             connectionState = ConnectionState.CONNECTED,
+                            needsPin = false,
+                            pinErrorMsg = null,
                             telemetry = direct,
                             cpuTempHistory = h.cpuTempHistory,
                             gpuTempHistory = h.gpuTempHistory,
@@ -510,10 +637,8 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         _macAddress.value = mac.trim()
         prefs.edit().putString("last_mac", mac.trim()).apply()
         _selectedPcId.value?.let { pcId ->
-            profiles.value.find { it.id == pcId }?.let { prof ->
-                viewModelScope.launch {
-                    pcRepo.updateProfile(prof.copy(macAddress = mac.trim()))
-                }
+            viewModelScope.launch {
+                pcRepo.updateProfileTransform(pcId) { it.copy(macAddress = mac.trim()) }
             }
         }
     }

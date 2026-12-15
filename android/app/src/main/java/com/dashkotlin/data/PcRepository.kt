@@ -34,9 +34,8 @@ class PcRepository(private val context: Context) {
     // ─── Public API ────────────────────────────────────────────────────
 
     @Suppress("UNCHECKED_CAST")
-    fun getProfiles(): Flow<List<PcProfile>> = context.dataStore.data.map { prefs ->
-        val raw = prefs[KEY_PROFILE_LIST] ?: "[]"
-        try {
+    private fun parseProfiles(raw: String): List<PcProfile> {
+        return try {
             val type = object : TypeToken<List<Map<String, Any>>>() {}.type
             val list: List<Map<String, Any>> = gson.fromJson(raw, type)
             list.mapNotNull { obj ->
@@ -52,12 +51,17 @@ class PcRepository(private val context: Context) {
                     },
                     accentColor = (obj["accentColor"] as? Number)?.toLong() ?: 0xFF2196F3L,
                     createdAt = (obj["createdAt"] as? Number)?.toLong() ?: 0L,
-                    lastConnectedAt = (obj["lastConnectedAt"] as? Number)?.toLong() ?: 0L
+                    lastConnectedAt = (obj["lastConnectedAt"] as? Number)?.toLong() ?: 0L,
+                    authToken = obj["authToken"] as? String ?: ""
                 )
             }
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    fun getProfiles(): Flow<List<PcProfile>> = context.dataStore.data.map { prefs ->
+        parseProfiles(prefs[KEY_PROFILE_LIST] ?: "[]")
     }
 
     fun getActiveProfileId(): Flow<String?> = context.dataStore.data
@@ -76,8 +80,40 @@ class PcRepository(private val context: Context) {
     }
 
     suspend fun updateProfile(profile: PcProfile) {
-        val current = getProfiles().first()
-        saveProfiles(current.map { if (it.id == profile.id) profile else it })
+        // Атомарно внутри edit{}: чтение текущего списка и запись — одна
+        // транзакция, параллельные записи не теряются. Пустой входящий токен
+        // не затирает сохранённый: токен не редактируется в UI, а снимок
+        // профиля в диалоге мог быть сделан до его выдачи.
+        context.dataStore.edit { prefs ->
+            val current = parseProfiles(prefs[KEY_PROFILE_LIST] ?: "[]")
+            val updated = current.map { stored ->
+                if (stored.id == profile.id) {
+                    if (profile.authToken.isBlank()) {
+                        profile.copy(authToken = stored.authToken)
+                    } else {
+                        profile
+                    }
+                } else {
+                    stored
+                }
+            }
+            prefs[KEY_PROFILE_LIST] = gson.toJson(updated)
+        }
+    }
+
+    /**
+     * Атомарное изменение одного профиля: [transform] применяется к актуальному
+     * сохранённому значению внутри транзакции DataStore. В отличие от чтения
+     * снимка из StateFlow и последующей перезаписи всего профиля, параллельные
+     * записи полей (токен устройства, MAC, lastConnectedAt) не затирают друг
+     * друга устаревшими копиями.
+     */
+    suspend fun updateProfileTransform(id: String, transform: (PcProfile) -> PcProfile) {
+        context.dataStore.edit { prefs ->
+            val current = parseProfiles(prefs[KEY_PROFILE_LIST] ?: "[]")
+            val updated = current.map { if (it.id == id) transform(it) else it }
+            prefs[KEY_PROFILE_LIST] = gson.toJson(updated)
+        }
     }
 
     suspend fun removeProfile(id: String) {
@@ -101,11 +137,7 @@ class PcRepository(private val context: Context) {
     }
 
     suspend fun updateLastConnected(id: String) {
-        val current = getProfiles().first()
-        val updated = current.map {
-            if (it.id == id) it.copy(lastConnectedAt = System.currentTimeMillis()) else it
-        }
-        saveProfiles(updated)
+        updateProfileTransform(id) { it.copy(lastConnectedAt = System.currentTimeMillis()) }
     }
 
     /** Получить следующий цвет для нового профиля. */

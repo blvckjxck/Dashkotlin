@@ -180,6 +180,11 @@ fun MainScreen(viewModel: TelemetryViewModel) {
         }
     }
 
+    // Диалог PIN для выбранного ПК: нужен и в обычном, и в настольном режиме.
+    // Читаем состояние соединения прямо здесь, в теле MainScreen, и передаём
+    // обычным параметрам — так перерисовка при needsPin гарантирована.
+    val selConn = pcConnections[selectedPcId]
+
     if (isDeskMode) {
         Box(modifier = Modifier.fillMaxSize()) {
             DeskModeScreen(
@@ -203,6 +208,17 @@ fun MainScreen(viewModel: TelemetryViewModel) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(16.dp)
+            )
+            PinDialogIfNeeded(
+                needsPin = selConn?.needsPin == true && currentProfile != null,
+                errorMsg = selConn?.pinErrorMsg,
+                pcName = currentProfile?.name ?: "",
+                ip = currentProfile?.shortIp ?: "",
+                onSubmit = { pin, remember ->
+                    currentProfile?.let { viewModel.submitPin(it.id, pin, remember) }
+                },
+                onCancel = { currentProfile?.let { viewModel.cancelPin(it.id) } },
+                onEdit = { currentProfile?.let { viewModel.clearPinError(it.id) } }
             )
         }
         return
@@ -276,6 +292,7 @@ fun MainScreen(viewModel: TelemetryViewModel) {
                     EmptyConnectionScreen(
                         profile = currentProfile,
                         connectionState = connectionState,
+                        needsPin = pcConnections[selectedPcId]?.needsPin == true,
                         errorMessage = errorMessage,
                         onConnect = {
                             currentProfile?.let { viewModel.connectPc(it.id) }
@@ -380,6 +397,18 @@ fun MainScreen(viewModel: TelemetryViewModel) {
     }
 
     // Dialogs
+    PinDialogIfNeeded(
+        needsPin = selConn?.needsPin == true && currentProfile != null,
+        errorMsg = selConn?.pinErrorMsg,
+        pcName = currentProfile?.name ?: "",
+        ip = currentProfile?.shortIp ?: "",
+        onSubmit = { pin, remember ->
+            currentProfile?.let { viewModel.submitPin(it.id, pin, remember) }
+        },
+        onCancel = { currentProfile?.let { viewModel.cancelPin(it.id) } },
+        onEdit = { currentProfile?.let { viewModel.clearPinError(it.id) } }
+    )
+
     if (showAboutDialog) {
         AboutDialog(onDismiss = { showAboutDialog = false })
     }
@@ -960,6 +989,7 @@ private fun EmptyPcListScreen(onAddPc: () -> Unit) {
 private fun EmptyConnectionScreen(
     profile: PcProfile?,
     connectionState: ConnectionState,
+    needsPin: Boolean = false,
     errorMessage: String?,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
@@ -1026,7 +1056,7 @@ private fun EmptyConnectionScreen(
                         CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            text = s.connectingToServer,
+                            text = if (needsPin) s.pinWaiting else s.connectingToServer,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
@@ -1996,6 +2026,145 @@ private fun LanguageDialog(
         confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) {
+                Text(s.cancel)
+            }
+        }
+    )
+}
+
+// ─────────────────── PIN Dialog ────────────────────────────────────
+
+@Composable
+private fun PinDialogIfNeeded(
+    needsPin: Boolean,
+    errorMsg: String?,
+    pcName: String,
+    ip: String,
+    onSubmit: (pin: String, remember: Boolean) -> Unit,
+    onCancel: () -> Unit,
+    onEdit: () -> Unit
+) {
+    if (needsPin) {
+        PinDialog(
+            pcName = pcName,
+            ip = ip,
+            errorMsg = errorMsg,
+            onSubmit = onSubmit,
+            onCancel = onCancel,
+            onEdit = onEdit
+        )
+    }
+}
+
+@Composable
+private fun PinDialog(
+    pcName: String,
+    ip: String,
+    errorMsg: String?,
+    onSubmit: (pin: String, remember: Boolean) -> Unit,
+    onCancel: () -> Unit,
+    onEdit: () -> Unit
+) {
+    val s = LocalAppStrings.current
+    var pin by remember { mutableStateOf("") }
+    var rememberDevice by remember { mutableStateOf(true) }
+    var submitted by remember { mutableStateOf(false) }
+
+    LaunchedEffect(errorMsg) {
+        if (errorMsg != null) submitted = false
+    }
+
+    AlertDialog(
+        onDismissRequest = onCancel,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp)
+            )
+        },
+        title = {
+            Text(
+                s.pinTitle,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = s.fmt(s.pinDescription, pcName, ip),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { value ->
+                        pin = value.filter { it.isDigit() }.take(4)
+                        if (errorMsg != null) {
+                            submitted = false
+                            onEdit()
+                        }
+                    },
+                    label = { Text(s.pinHint) },
+                    singleLine = true,
+                    isError = errorMsg != null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (errorMsg != null) {
+                    Text(
+                        text = errorMsg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { rememberDevice = !rememberDevice }
+                ) {
+                    Checkbox(
+                        checked = rememberDevice,
+                        onCheckedChange = { rememberDevice = it }
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Column {
+                        Text(
+                            text = s.pinRemember,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = s.pinRememberHint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    submitted = true
+                    onSubmit(pin, rememberDevice)
+                },
+                enabled = pin.length == 4 && !submitted
+            ) {
+                if (submitted) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (submitted) s.pinWaiting else s.pinEnter)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) {
                 Text(s.cancel)
             }
         }

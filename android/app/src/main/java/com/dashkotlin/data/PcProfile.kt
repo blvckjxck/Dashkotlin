@@ -16,7 +16,9 @@ data class PcProfile(
     val icon: PcIcon = PcIcon.COMPUTER,
     val accentColor: Long = 0xFF2196F3,
     val createdAt: Long = System.currentTimeMillis(),
-    val lastConnectedAt: Long = 0L
+    val lastConnectedAt: Long = 0L,
+    /** Токен запомненного устройства: с ним сервер пускает без PIN. */
+    val authToken: String = ""
 ) {
     companion object {
         fun buildDefault(name: String, ip: String, mac: String): PcProfile {

@@ -26,6 +26,17 @@ data class KillProcessRequest(
     val lang: String? = null
 )
 
+/** Авторизация: PIN с опцией «запомнить» либо токен запомненного устройства. */
+data class AuthRequest(
+    val type: String = "auth",
+    val pin: String? = null,
+    val token: String? = null,
+    val deviceId: String? = null,
+    val deviceName: String? = null,
+    val remember: Boolean? = null,
+    val lang: String? = null
+)
+
 // ── Incoming Messages ──
 
 data class ServerMessage(
@@ -41,6 +52,10 @@ data class ServerMessage(
     val action: String? = null,
     val success: Boolean? = null,
     val message: String? = null,
+    // Auth payload
+    val reason: String? = null,
+    val token: String? = null,
+    val retryAfterSec: Int? = null,
     // Task Manager payload
     val processes: List<ProcessInfo>? = null,
     val totalCount: Int? = null,

@@ -238,7 +238,19 @@ data class AppStrings(
     val wsConnectFailed: String,
     val wsTimeout: String,
     val wsHostNotFound: String,
-    val wsConnectionError: String
+    val wsConnectionError: String,
+
+    // ── PIN подключения ──
+    val pinTitle: String,
+    val pinDescription: String,
+    val pinHint: String,
+    val pinRemember: String,
+    val pinRememberHint: String,
+    val pinWrong: String,
+    val pinTooManyAttempts: String,
+    val pinExpired: String,
+    val pinWaiting: String,
+    val pinEnter: String
 ) {
     val locale: Locale get() = language.locale
 
@@ -440,7 +452,17 @@ data class AppStrings(
             wsConnectFailed = "Не удалось соединиться с сервером (%1\$s:5069)",
             wsTimeout = "Таймаут подключения (%1\$s)",
             wsHostNotFound = "Узел не найден (%1\$s)",
-            wsConnectionError = "Ошибка соединения"
+            wsConnectionError = "Ошибка соединения",
+            pinTitle = "Подключение защищено PIN",
+            pinDescription = "Введите 4-значный PIN, показанный в окне сервера на ПК (%1\$s, %2\$s)",
+            pinHint = "PIN из окна сервера",
+            pinRemember = "Запомнить это устройство",
+            pinRememberHint = "При следующем подключении PIN не понадобится",
+            pinWrong = "Неверный PIN. Сверьтесь с цифрами в окне сервера и попробуйте ещё раз.",
+            pinTooManyAttempts = "Слишком много неверных попыток. Подождите %1\$d сек. и попробуйте снова.",
+            pinExpired = "Это устройство больше не в списке доверенных на ПК. Введите PIN ещё раз.",
+            pinWaiting = "Ожидание ввода PIN...",
+            pinEnter = "Подключиться"
         )
 
         val English = AppStrings(
@@ -633,7 +655,17 @@ data class AppStrings(
             wsConnectFailed = "Could not connect to the server (%1\$s:5069)",
             wsTimeout = "Connection timed out (%1\$s)",
             wsHostNotFound = "Host not found (%1\$s)",
-            wsConnectionError = "Connection error"
+            wsConnectionError = "Connection error",
+            pinTitle = "PIN-protected connection",
+            pinDescription = "Enter the 4-digit PIN shown in the server window on the PC (%1\$s, %2\$s)",
+            pinHint = "PIN from the server window",
+            pinRemember = "Remember this device",
+            pinRememberHint = "You won't need the PIN next time",
+            pinWrong = "Wrong PIN. Check the digits in the server window and try again.",
+            pinTooManyAttempts = "Too many wrong attempts. Wait %1\$d s and try again.",
+            pinExpired = "This device is no longer trusted on the PC. Enter the PIN again.",
+            pinWaiting = "Waiting for PIN...",
+            pinEnter = "Connect"
         )
     }
 }

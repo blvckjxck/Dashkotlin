@@ -56,7 +56,10 @@ executable can be replaced.
    optionally the MAC address. The port can be left out — 5069 is filled in
    automatically. The MAC is also detected on its own after the first
    connection, it is only needed for Wake-on-LAN before that.
-4. Select the PC and tap Connect. Telemetry starts arriving right away.
+4. Select the PC and tap Connect. The app asks for the 4-digit PIN shown in
+   the server window (in the header, or in the Settings tab) — enter it once,
+   ideally with the "Remember this device" box ticked. After that the phone
+   reconnects on its own and telemetry starts arriving.
 
 You can paste the address in any common form — `192.168.1.50`,
 `http://192.168.1.50:5069/` and so on — the app cleans it up itself.
@@ -73,8 +76,8 @@ the choice is yours and it is remembered:
 - In the app: the language icon in the top bar (before the first PC is added),
   or Menu → Interface language. The same switcher is also in the desk mode
   settings.
-- In the server window: the Русский/English toggle next to the Start button.
-  The window rebuilds in the new language right away, nothing needs restarting.
+- In the server window: the Русский/English toggle in the Settings tab. The
+  window rebuilds in the new language right away, nothing needs restarting.
 
 The phone can also ask the server to reply in its own language: requests may
 carry an optional `"lang": "ru"` / `"lang": "en"` field, and the power and
@@ -87,9 +90,14 @@ replies in the server's language. Telemetry is not affected by this.
   MSR registers). The server shortcut already requests them.
 - Wake-on-LAN has to be enabled in the PC's BIOS and in the network adapter
   settings ("Allow this device to wake the computer").
-- **There is no password.** Anyone who can reach port 5069 on the local network
-  can run commands on the PC, end processes and control its power. Keep the
-  server on a trusted home network, and never forward this port to the internet.
+- **The connection is protected by a PIN.** Without the 4-digit PIN from the
+  server window the server hands out no telemetry and ignores commands — IP
+  and port alone are not enough. The PIN is random on every server start, or
+  your own if you set one in the server Settings tab; remembered devices are
+  listed there too and can be forgotten. Protection can be turned off in the
+  same tab, but that is less secure: anyone who can reach port 5069 could
+  then connect and control the PC. Keep the server on a trusted home network,
+  and never forward this port to the internet.
 
 ## Building from source
 
@@ -135,13 +143,24 @@ Server → client:
 - `power_result` — result of a power action
 - `processes_list` — the current process list
 - `kill_process_result` — result of ending a process
+- `auth_required` — the connection is not authenticated yet, a PIN is needed
+- `auth_result` — result of a PIN/device-token check (`token` is included when
+  the device asked to be remembered)
 
 Client → server:
 
+- `auth` — authenticate with `pin` (4 digits, plus `remember`, `deviceId` and
+  `deviceName`) or with a remembered device `token` + `deviceId`
 - `exec` — run a command (`shell`: `cmd` or `powershell`)
 - `power` — `lock`, `restart`, `shutdown` or `cancel_shutdown`
 - `get_processes` — ask for the process list
 - `kill_process` — end a process by `pid`
+
+Nothing works before `auth`: an unauthenticated client gets no telemetry and
+its commands are ignored. Wrong PINs are rate-limited per IP (five attempts
+lock the IP for a minute), and a socket that never authenticates is closed
+after 60 seconds. With PIN protection turned off in the server Settings tab,
+clients are trusted immediately.
 
 Every request may include `"lang": "ru"` or `"lang": "en"` (see "Language" above).
 
