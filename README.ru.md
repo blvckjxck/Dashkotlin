@@ -1,6 +1,6 @@
 # DashKotlin
 
-> **Поддержать автора:** [Ko-fi](https://ko-fi.com/blvckjxck) — по желанию, но приятно.
+> **Поддержать автора:** [Ko-fi](https://ko-fi.com/blvckjxck)
 
 [English](README.md) | **Русский**
 
@@ -161,4 +161,4 @@ licenses/  лицензии сторонних компонентов (шриф�
 
 GPL-3.0 — см. [LICENSE](LICENSE). Шрифт JetBrains Mono, который используется для цифр и терминала, распространяется по лицензии OFL 1.1, текст лежит в `licenses/JetBrainsMono-OFL.txt`. Для захвата FPS используется PresentMon компании Intel (лицензия MIT, текст — в `licenses/PresentMon-MIT.txt`).
 
-Вопросы и идеи - в Discord: @blvckjxck. Поддержать автора можно на [Ko-fi](https://ko-fi.com/blvckjxck).
+Вопросы и идеи - в Discord: @blvckjxck.

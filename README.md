@@ -1,6 +1,6 @@
 # DashKotlin
 
-> **Support the author:** [Ko-fi](https://ko-fi.com/blvckjxck) — optional, but appreciated.
+> **Support the author:** [Ko-fi](https://ko-fi.com/blvckjxck)
 
 **English** | [Русский](README.ru.md)
 
@@ -221,4 +221,4 @@ GPL-3.0 — see [LICENSE](LICENSE). The JetBrains Mono font used for digits and 
 terminal is under the OFL 1.1 license, see `licenses/JetBrainsMono-OFL.txt`.
 FPS capture uses PresentMon by Intel (MIT, see `licenses/PresentMon-MIT.txt`).
 
-Questions and ideas are welcome on Discord: @blvckjxck. Support the author on [Ko-fi](https://ko-fi.com/blvckjxck).
+Questions and ideas are welcome on Discord: @blvckjxck.
