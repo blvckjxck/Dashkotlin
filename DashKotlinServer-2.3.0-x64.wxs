@@ -1,6 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-    <Product Id="{11EFAE80-9DB7-4E9B-AD03-32F3CC29B0FF}" Codepage="1251" Language="1049" Manufacturer="DashKotlin" Name="DashKotlin Server" UpgradeCode="{967A3FD2-ECC4-466A-8E58-06AD93EE14E4}" Version="2.3.0">
+    <Product Id="{11EFAE80-9DB7-4E9B-AD03-32F3CC29B0FF}" Codepage="1251" Language="1049" Manufacturer="DashKotlin" Name="DashKotlin Server" UpgradeCode="{967A3FD2-ECC4-466A-8E58-06AD93EE14E4}" Version="2.4.1">
         <Package Comments="    Android- DashKotlin" Compressed="yes" Description="DashKotlin Server -       Android" InstallerVersion="500" Keywords="DashKotlin,Server,Monitoring" Languages="1049" Manufacturer="DashKotlin" Platform="x64" />
         <Condition Message="DashKotlin Server требует 64-разрядную Windows 10 или новее.">VersionNT64 AND VersionNT &gt;= 603</Condition>
         <CustomAction Id="KillRunningServer" Directory="SystemFolder" ExeCommand="taskkill.exe /IM DashKotlinServer.exe /T /F" Return="ignore" />

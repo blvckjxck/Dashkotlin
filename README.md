@@ -1,5 +1,7 @@
 # DashKotlin
 
+> **Support the author:** [Ko-fi](https://ko-fi.com/blvckjxck) — optional, but appreciated.
+
 **English** | [Русский](README.ru.md)
 
 DashKotlin lets you keep an eye on your Windows PC from an Android phone. The server
@@ -47,6 +49,12 @@ To update, just run the newer MSI over the installed one — the old version is
 removed automatically, including a rebuild with the same version number. If the
 server is running at that moment, the installer closes it first so the
 executable can be replaced.
+
+Both the app and the server check GitHub for newer releases automatically. By
+default the check runs on every launch; the interval — daily, weekly, monthly,
+or off — can be changed in the app's **Updates** dialog and in the server's
+Settings tab. When a newer version is found, the MSI or APK can be downloaded
+and installed directly, or the release page can be opened on GitHub.
 
 ## Connecting the phone
 
@@ -213,4 +221,4 @@ GPL-3.0 — see [LICENSE](LICENSE). The JetBrains Mono font used for digits and 
 terminal is under the OFL 1.1 license, see `licenses/JetBrainsMono-OFL.txt`.
 FPS capture uses PresentMon by Intel (MIT, see `licenses/PresentMon-MIT.txt`).
 
-Questions and ideas are welcome on Discord: @blvckjxck.
+Questions and ideas are welcome on Discord: @blvckjxck. Support the author on [Ko-fi](https://ko-fi.com/blvckjxck).

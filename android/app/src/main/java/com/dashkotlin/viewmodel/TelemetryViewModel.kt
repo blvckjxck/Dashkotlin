@@ -2,6 +2,11 @@ package com.dashkotlin.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dashkotlin.data.*
@@ -9,11 +14,16 @@ import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import android.os.Build
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.util.concurrent.TimeUnit
 
 // ── Connection states enum ──────────────────────────────────────────
 
@@ -140,6 +150,52 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    // ── GitHub Updates ───────────────────────────────────────────────
+    val updateSettings: StateFlow<UpdateSettings> = pcRepo.getUpdateSettings()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UpdateSettings())
+
+    private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    val availableUpdate: StateFlow<AppUpdateInfo?> = _availableUpdate.asStateFlow()
+
+    private val _updatePromptDismissedVersion = MutableStateFlow<String?>(null)
+    val updatePromptDismissedVersion: StateFlow<String?> =
+        _updatePromptDismissedVersion.asStateFlow()
+
+    private val _isCheckingForUpdate = MutableStateFlow(false)
+    val isCheckingForUpdate: StateFlow<Boolean> = _isCheckingForUpdate.asStateFlow()
+
+    private val _isDownloadingUpdate = MutableStateFlow(false)
+    val isDownloadingUpdate: StateFlow<Boolean> = _isDownloadingUpdate.asStateFlow()
+
+    private val _updateDownloadProgress = MutableStateFlow<Float?>(null)
+    val updateDownloadProgress: StateFlow<Float?> = _updateDownloadProgress.asStateFlow()
+
+    private val _downloadedUpdatePath = MutableStateFlow<String?>(null)
+    val downloadedUpdatePath: StateFlow<String?> = _downloadedUpdatePath.asStateFlow()
+
+    private val _updateStatusMessage = MutableStateFlow<String?>(null)
+    val updateStatusMessage: StateFlow<String?> = _updateStatusMessage.asStateFlow()
+
+    private val updateHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .build()
+    private val githubUpdateClient = GithubUpdateClient(updateHttpClient)
+    private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
+
+    val currentAppVersion: String by lazy {
+        try {
+            @Suppress("DEPRECATION")
+            getApplication<Application>().packageManager
+                .getPackageInfo(getApplication<Application>().packageName, 0)
+                .versionName ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
     // ── Task Manager State ─────────────────────────────────────────
     private val _isLoadingProcesses = MutableStateFlow(false)
     val isLoadingProcesses: StateFlow<Boolean> = _isLoadingProcesses.asStateFlow()
@@ -227,6 +283,14 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
                 if (visible.isNotEmpty() && visible.none { it.id == _selectedTabId.value }) {
                     _selectedTabId.value = visible.first().id
                 }
+            }
+        }
+
+        // Автопроверка GitHub-релиза по сохранённому интервалу (по умолчанию — при каждом запуске)
+        viewModelScope.launch {
+            val settings = pcRepo.getUpdateSettings().first()
+            if (settings.interval.isDue(settings.lastCheckedAt)) {
+                checkForUpdates(manual = false)
             }
         }
     }
@@ -726,6 +790,188 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         val current = deskSettings.value
         val nextIdx = (styles.indexOf(current.layoutStyle) + 1) % styles.size
         updateDeskSettings(current.copy(layoutStyle = styles[nextIdx]))
+    }
+
+    // ── GitHub Update Actions ───────────────────────────────────────
+
+    fun setUpdateCheckInterval(interval: UpdateCheckInterval) {
+        viewModelScope.launch {
+            pcRepo.setUpdateCheckInterval(interval)
+            val settings = pcRepo.getUpdateSettings().first()
+            if (settings.interval.isDue(settings.lastCheckedAt)) {
+                checkForUpdates(manual = false)
+            }
+        }
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (_isDownloadingUpdate.value || updateCheckJob?.isActive == true) return
+        updateCheckJob = viewModelScope.launch {
+            _isCheckingForUpdate.value = true
+            try {
+                val info = withContext(Dispatchers.IO) {
+                    githubUpdateClient.fetchLatestApkRelease()
+                } ?: throw IllegalStateException("APK asset not found in the latest GitHub release")
+
+                pcRepo.saveLastUpdateCheckAt(System.currentTimeMillis())
+                if (GithubUpdateClient.isNewerVersion(info.version, currentAppVersion)) {
+                    _availableUpdate.value = info
+                    if (manual) {
+                        _updatePromptDismissedVersion.value = null
+                    }
+                    _downloadedUpdatePath.value = existingDownloadedApk(info)?.absolutePath
+                } else {
+                    _availableUpdate.value = null
+                    _downloadedUpdatePath.value = null
+                    if (manual) {
+                        _updateStatusMessage.value =
+                            strings().fmt(strings().updateUpToDate, currentAppVersion)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (manual) {
+                    _updateStatusMessage.value = strings().updateCheckFailed
+                }
+            } finally {
+                _isCheckingForUpdate.value = false
+            }
+        }
+    }
+
+    fun dismissUpdatePrompt(info: AppUpdateInfo) {
+        _updatePromptDismissedVersion.value = info.version
+    }
+
+    fun showAvailableUpdateAgain() {
+        _availableUpdate.value?.let { _updatePromptDismissedVersion.value = null }
+    }
+
+    fun clearUpdateStatusMessage() {
+        _updateStatusMessage.value = null
+    }
+
+    fun downloadAvailableUpdate() {
+        val info = _availableUpdate.value ?: return
+        if (_isDownloadingUpdate.value) return
+        val target = updateApkFile(info)
+        updateDownloadJob = viewModelScope.launch {
+            _isDownloadingUpdate.value = true
+            _updateDownloadProgress.value = 0f
+            try {
+                val existing = withContext(Dispatchers.IO) {
+                    if (downloadedApkMatches(target, info)) target else null
+                }
+                val downloaded = existing ?: withContext(Dispatchers.IO) {
+                    if (target.exists()) target.delete()
+                    githubUpdateClient.downloadApk(info, target) { progress ->
+                        _updateDownloadProgress.value = progress
+                    }
+                }
+                _downloadedUpdatePath.value = downloaded.absolutePath
+                _updateStatusMessage.value = strings().updateDownloadedReady
+            } catch (e: CancellationException) {
+                target.delete()
+                throw e
+            } catch (_: Exception) {
+                target.delete()
+                _updateStatusMessage.value = strings().updateDownloadFailed
+            } finally {
+                _isDownloadingUpdate.value = false
+                _updateDownloadProgress.value = null
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+    }
+
+    fun installDownloadedUpdate() {
+        val path = _downloadedUpdatePath.value
+        if (path.isNullOrBlank()) {
+            downloadAvailableUpdate()
+            return
+        }
+
+        val app = getApplication<Application>()
+        val file = File(path)
+        if (!file.isFile) {
+            _downloadedUpdatePath.value = null
+            downloadAvailableUpdate()
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !app.packageManager.canRequestPackageInstalls()
+        ) {
+            _updateStatusMessage.value = strings().updateInstallPermission
+            try {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${app.packageName}")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                app.startActivity(intent)
+            } catch (_: Exception) {
+                // Статус выше уже объясняет, что нужно сделать вручную.
+            }
+            return
+        }
+
+        try {
+            val uri = FileProvider.getUriForFile(
+                app,
+                "${app.packageName}.fileprovider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            app.startActivity(intent)
+            _availableUpdate.value?.let { _updatePromptDismissedVersion.value = it.version }
+        } catch (_: Exception) {
+            _updateStatusMessage.value = strings().updateDownloadFailed
+        }
+    }
+
+    private fun updateApkFile(info: AppUpdateInfo): File {
+        val app = getApplication<Application>()
+        val dir = File(app.cacheDir, "updates").apply { mkdirs() }
+        val safeName = info.assetName.substringAfterLast('/')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .ifBlank { "DashKotlin.apk" }
+        return File(dir, safeName)
+    }
+
+    private fun existingDownloadedApk(info: AppUpdateInfo): File? {
+        val file = updateApkFile(info)
+        return if (downloadedApkMatches(file, info)) file else null
+    }
+
+    private fun downloadedApkMatches(file: File, info: AppUpdateInfo): Boolean {
+        if (!file.isFile) return false
+        if (info.sizeBytes > 0 && file.length() != info.sizeBytes) return false
+        val expected = info.sha256?.takeIf { it.isNotBlank() } ?: return true
+        return try {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+                .equals(expected, ignoreCase = true)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun updateHistories(

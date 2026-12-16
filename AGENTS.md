@@ -61,7 +61,7 @@ Dashkotlin/
     ├── lib/                           # Библиотеки LibreHardwareMonitorLib.dll, HidSharp.dll
     └── dist/
         ├── DashKotlinServer.exe       # Скомпилированный автономный EXE
-        └── DashKotlinServer-2.4.0-x64.msi  # Собранный установщик
+        └── DashKotlinServer-2.4.1-x64.msi  # Собранный установщик
 ```
 
 ---
@@ -192,6 +192,11 @@ Dashkotlin/
 6. **Язык интерфейса (RU/EN)**:
    * Android: все строки — в `data/AppStrings.kt` (data class, компилятор требует русскую и английскую версии каждого поля), доступ в Compose через `LocalAppStrings.current`. Выбор хранится в DataStore (`ui_language`), по умолчанию — язык системы. Дефолтные названия вкладок/макетов в `TabConfig.kt` исторически хранятся по-русски; в UI показывайте их через `titleFor`/`displayTitle`/`labelFor`.
    * Сервер (`server.py`): словарь `STRINGS` (ключи ru/en должны совпадать), выбор хранится в `%APPDATA%\DashKotlin\config.json`. Клиент может прислать необязательное поле `"lang"` (`"ru"`/`"en"`) в запросах `exec`/`power`/`get_processes`/`kill_process` — тогда ответы о питании и процессах придут на языке клиента, иначе — на языке интерфейса сервера.
+
+7. **Обновления с GitHub**:
+   * Оба клиента проверяют `https://api.github.com/repos/blvckjxck/Dashkotlin/releases/latest` и сравнивают версию тега/ассета с текущей. По умолчанию проверка при каждом запуске; интервал (`every_launch`, `daily`, `weekly`, `monthly`, `never`) и время последней проверки хранятся на Android в DataStore (`update_check_interval`, `last_update_check_at`), на сервере — в общем `_CONFIG` (`update_interval`, `update_last_checked_at`).
+   * Android скачивает APK в `cacheDir/updates` (проверка размера и SHA-256 из GitHub `digest`, установка через FileProvider и системный установщик; для этого нужны `REQUEST_INSTALL_PACKAGES` и разрешение «установка из неизвестных источников» для приложения). Сервер скачивает MSI в `%APPDATA%\DashKotlin\updates` и запускает `msiexec /i`; установщик сам завершает запущенный сервер перед заменой.
+   * Если прямой загрузки/установки нет или она не удалась, UI всегда предлагает открыть страницу релиза на GitHub. Имена релизных файлов не менять: `DashKotlin-<версия>.apk` и `DashKotlinServer-<версия>-x64.msi`.
 
 ---
 

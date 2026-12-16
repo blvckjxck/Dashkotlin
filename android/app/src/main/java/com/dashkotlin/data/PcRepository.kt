@@ -29,6 +29,8 @@ class PcRepository(private val context: Context) {
         private val KEY_TAB_CONFIGS = stringPreferencesKey("tab_configs")
         private val KEY_DESK_SETTINGS = stringPreferencesKey("desk_settings")
         private val KEY_UI_LANGUAGE = stringPreferencesKey("ui_language")
+        private val KEY_UPDATE_CHECK_INTERVAL = stringPreferencesKey("update_check_interval")
+        private val KEY_LAST_UPDATE_CHECK_AT = longPreferencesKey("last_update_check_at")
     }
 
     // ─── Public API ────────────────────────────────────────────────────
@@ -249,6 +251,27 @@ class PcRepository(private val context: Context) {
     suspend fun setUiLanguage(language: AppLanguage) {
         context.dataStore.edit { prefs ->
             prefs[KEY_UI_LANGUAGE] = language.code
+        }
+    }
+
+    // ─── Автопроверка обновлений ─────────────────────────────────────
+
+    fun getUpdateSettings(): Flow<UpdateSettings> = context.dataStore.data.map { prefs ->
+        UpdateSettings(
+            interval = UpdateCheckInterval.fromCode(prefs[KEY_UPDATE_CHECK_INTERVAL]),
+            lastCheckedAt = prefs[KEY_LAST_UPDATE_CHECK_AT] ?: 0L
+        )
+    }
+
+    suspend fun setUpdateCheckInterval(interval: UpdateCheckInterval) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_UPDATE_CHECK_INTERVAL] = interval.code
+        }
+    }
+
+    suspend fun saveLastUpdateCheckAt(timestamp: Long) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LAST_UPDATE_CHECK_AT] = timestamp
         }
     }
 }

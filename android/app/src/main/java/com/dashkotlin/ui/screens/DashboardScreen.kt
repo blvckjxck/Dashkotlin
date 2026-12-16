@@ -52,6 +52,8 @@ import com.dashkotlin.viewmodel.ConnectionState
 import com.dashkotlin.viewmodel.PcConnectionState
 import com.dashkotlin.viewmodel.TelemetryViewModel
 import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
 
 // ─────────────────────────── Main Screen ─────────────────────────────
 
@@ -85,6 +87,14 @@ fun MainScreen(viewModel: TelemetryViewModel) {
     val selectedTabId by viewModel.selectedTabId.collectAsState()
     val isDeskMode by viewModel.isDeskMode.collectAsState()
     val deskSettings by viewModel.deskSettings.collectAsState()
+    val updateSettings by viewModel.updateSettings.collectAsState()
+    val availableUpdate by viewModel.availableUpdate.collectAsState()
+    val updatePromptDismissedVersion by viewModel.updatePromptDismissedVersion.collectAsState()
+    val isCheckingForUpdate by viewModel.isCheckingForUpdate.collectAsState()
+    val isDownloadingUpdate by viewModel.isDownloadingUpdate.collectAsState()
+    val updateDownloadProgress by viewModel.updateDownloadProgress.collectAsState()
+    val downloadedUpdatePath by viewModel.downloadedUpdatePath.collectAsState()
+    val updateStatusMessage by viewModel.updateStatusMessage.collectAsState()
 
     var showAddPcDialog by remember { mutableStateOf(false) }
     var showManagePcDialog by remember { mutableStateOf<String?>(null) }
@@ -92,6 +102,7 @@ fun MainScreen(viewModel: TelemetryViewModel) {
     var showTabEditorDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
+    var showUpdatesDialog by remember { mutableStateOf(false) }
     var dashboardMode by remember { mutableStateOf(false) }
     var suppressedAutoDeskInLandscape by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -174,6 +185,15 @@ fun MainScreen(viewModel: TelemetryViewModel) {
         }
     }
 
+    LaunchedEffect(updateStatusMessage) {
+        updateStatusMessage?.let {
+            scope.launch {
+                snackbarHostState.showSnackbar(it)
+                viewModel.clearUpdateStatusMessage()
+            }
+        }
+    }
+
     LaunchedEffect(profiles.size) {
         if (profiles.isEmpty()) {
             dashboardMode = false
@@ -220,6 +240,23 @@ fun MainScreen(viewModel: TelemetryViewModel) {
                 onCancel = { currentProfile?.let { viewModel.cancelPin(it.id) } },
                 onEdit = { currentProfile?.let { viewModel.clearPinError(it.id) } }
             )
+            UpdatePromptIfNeeded(
+                currentVersion = viewModel.currentAppVersion,
+                availableUpdate = availableUpdate,
+                promptDismissedVersion = updatePromptDismissedVersion,
+                isDownloading = isDownloadingUpdate,
+                downloadProgress = updateDownloadProgress,
+                isDownloaded = downloadedUpdatePath != null,
+                onDismiss = { availableUpdate?.let(viewModel::dismissUpdatePrompt) },
+                onDownloadOrInstall = {
+                    if (downloadedUpdatePath != null) {
+                        viewModel.installDownloadedUpdate()
+                    } else {
+                        viewModel.downloadAvailableUpdate()
+                    }
+                },
+                onCancelDownload = { viewModel.cancelUpdateDownload() }
+            )
         }
         return
     }
@@ -238,6 +275,10 @@ fun MainScreen(viewModel: TelemetryViewModel) {
                 onEnterDeskMode = { viewModel.setDeskMode(true) },
                 onOpenTabEditor = { showTabEditorDialog = true },
                 onOpenLanguage = { showLanguageDialog = true },
+                onOpenUpdates = { showUpdatesDialog = true },
+                onOpenSupport = {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KO_FI_URL)))
+                },
                 onOpenAbout = { showAboutDialog = true },
                 onManageCurrentPc = { currentProfile?.let { showManagePcDialog = it.id } },
                 onConnectCurrent = {
@@ -409,6 +450,44 @@ fun MainScreen(viewModel: TelemetryViewModel) {
         onEdit = { currentProfile?.let { viewModel.clearPinError(it.id) } }
     )
 
+    UpdatePromptIfNeeded(
+        currentVersion = viewModel.currentAppVersion,
+        availableUpdate = availableUpdate,
+        promptDismissedVersion = updatePromptDismissedVersion,
+        isDownloading = isDownloadingUpdate,
+        downloadProgress = updateDownloadProgress,
+        isDownloaded = downloadedUpdatePath != null,
+        onDismiss = { availableUpdate?.let(viewModel::dismissUpdatePrompt) },
+        onDownloadOrInstall = {
+            if (downloadedUpdatePath != null) {
+                viewModel.installDownloadedUpdate()
+            } else {
+                viewModel.downloadAvailableUpdate()
+            }
+        },
+        onCancelDownload = { viewModel.cancelUpdateDownload() }
+    )
+
+    if (showUpdatesDialog) {
+        UpdateSettingsDialog(
+            currentVersion = viewModel.currentAppVersion,
+            settings = updateSettings,
+            availableUpdate = availableUpdate,
+            isChecking = isCheckingForUpdate,
+            isDownloading = isDownloadingUpdate,
+            onDismiss = { showUpdatesDialog = false },
+            onIntervalChange = { viewModel.setUpdateCheckInterval(it) },
+            onCheckNow = {
+                showUpdatesDialog = false
+                viewModel.checkForUpdates(manual = true)
+            },
+            onShowAvailableUpdate = {
+                showUpdatesDialog = false
+                viewModel.showAvailableUpdateAgain()
+            }
+        )
+    }
+
     if (showAboutDialog) {
         AboutDialog(onDismiss = { showAboutDialog = false })
     }
@@ -517,6 +596,8 @@ private fun PcTopBar(
     onEnterDeskMode: () -> Unit,
     onOpenTabEditor: () -> Unit,
     onOpenLanguage: () -> Unit,
+    onOpenUpdates: () -> Unit,
+    onOpenSupport: () -> Unit,
     onOpenAbout: () -> Unit,
     onManageCurrentPc: () -> Unit,
     onConnectCurrent: () -> Unit,
@@ -718,6 +799,14 @@ private fun PcTopBar(
                         }
                         HorizontalDivider()
                         DropdownMenuItem(
+                            text = { Text(s.updatesTitle) },
+                            leadingIcon = { Icon(Icons.Default.Update, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onOpenUpdates()
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("${s.languageLabel}: ${s.language.nativeName}") },
                             leadingIcon = { Icon(Icons.Default.Language, contentDescription = null) },
                             onClick = {
@@ -734,6 +823,20 @@ private fun PcTopBar(
                             }
                         )
                         DropdownMenuItem(
+                            text = { Text(s.supportAuthor) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.Favorite,
+                                    contentDescription = null,
+                                    tint = Color(0xFFE91E63)
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onOpenSupport()
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text(s.addPc) },
                             leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
                             onClick = {
@@ -744,6 +847,19 @@ private fun PcTopBar(
                     }
                 }
             } else {
+                IconButton(onClick = onOpenUpdates) {
+                    Icon(
+                        imageVector = Icons.Default.Update,
+                        contentDescription = s.updatesTitle
+                    )
+                }
+                IconButton(onClick = onOpenSupport) {
+                    Icon(
+                        imageVector = Icons.Default.Favorite,
+                        contentDescription = s.supportAuthor,
+                        tint = Color(0xFFE91E63)
+                    )
+                }
                 IconButton(onClick = onOpenAbout) {
                     Icon(
                         imageVector = Icons.Default.Info,
@@ -1822,9 +1938,299 @@ private fun ManagePcDialog(
     )
 }
 
+// ─────────────────── Updates Dialogs ───────────────────────────────────
+
+private fun UpdateCheckInterval.label(s: AppStrings): String = when (this) {
+    UpdateCheckInterval.EVERY_LAUNCH -> s.updateIntervalEveryLaunch
+    UpdateCheckInterval.DAILY -> s.updateIntervalDaily
+    UpdateCheckInterval.WEEKLY -> s.updateIntervalWeekly
+    UpdateCheckInterval.MONTHLY -> s.updateIntervalMonthly
+    UpdateCheckInterval.NEVER -> s.updateIntervalNever
+}
+
+@Composable
+private fun UpdatePromptIfNeeded(
+    currentVersion: String,
+    availableUpdate: AppUpdateInfo?,
+    promptDismissedVersion: String?,
+    isDownloading: Boolean,
+    downloadProgress: Float?,
+    isDownloaded: Boolean,
+    onDismiss: () -> Unit,
+    onDownloadOrInstall: () -> Unit,
+    onCancelDownload: () -> Unit
+) {
+    val s = LocalAppStrings.current
+    val context = LocalContext.current
+    val update = availableUpdate
+
+    if (isDownloading) {
+        AlertDialog(
+            onDismissRequest = {},
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Update,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(32.dp)
+                )
+            },
+            title = { Text(s.updateDownloading, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (downloadProgress != null) {
+                        Text(
+                            text = s.fmt(
+                                s.updateProgressPercent,
+                                (downloadProgress * 100).toInt().coerceIn(0, 100)
+                            ),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        LinearProgressIndicator(
+                            progress = { downloadProgress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = onCancelDownload) {
+                    Text(s.cancel)
+                }
+            }
+        )
+        return
+    }
+
+    if (update == null || promptDismissedVersion == update.version) return
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Update,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp)
+            )
+        },
+        title = {
+            Text(
+                text = s.fmt(s.updateAvailableTitle, update.version),
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = s.fmt(s.updateAvailableText, currentVersion, update.version),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (isDownloaded) {
+                    Text(
+                        text = s.updateDownloadedReady,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Text(
+                    text = s.updateReleaseNotes,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = update.releaseNotes.ifBlank { s.updateNoReleaseNotes }.take(2400),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                    modifier = Modifier
+                        .heightIn(max = 170.dp)
+                        .verticalScroll(rememberScrollState())
+                )
+                TextButton(
+                    onClick = {
+                        val url = update.releaseUrl.ifBlank {
+                            GithubUpdateClient.RELEASES_PAGE_URL
+                        }
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+                ) {
+                    Text(s.updateOpenGithub)
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDownloadOrInstall) {
+                Text(if (isDownloaded) s.updateInstall else s.updateDownload)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(s.updateLater)
+            }
+        }
+    )
+}
+
+@Composable
+private fun UpdateSettingsDialog(
+    currentVersion: String,
+    settings: UpdateSettings,
+    availableUpdate: AppUpdateInfo?,
+    isChecking: Boolean,
+    isDownloading: Boolean,
+    onDismiss: () -> Unit,
+    onIntervalChange: (UpdateCheckInterval) -> Unit,
+    onCheckNow: () -> Unit,
+    onShowAvailableUpdate: () -> Unit
+) {
+    val s = LocalAppStrings.current
+    val lastCheckedText = remember(settings.lastCheckedAt, s.language) {
+        if (settings.lastCheckedAt <= 0L) {
+            s.updateNeverChecked
+        } else {
+            DateFormat.getDateTimeInstance(
+                DateFormat.SHORT,
+                DateFormat.SHORT,
+                s.locale
+            ).format(Date(settings.lastCheckedAt))
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Update,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp)
+            )
+        },
+        title = {
+            Text(
+                s.updatesTitle,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = s.updateSettingsDescription,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = s.fmt(s.updateCurrentVersion, currentVersion),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = s.fmt(s.updateLastChecked, lastCheckedText),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
+                if (availableUpdate != null) {
+                    OutlinedButton(onClick = onShowAvailableUpdate) {
+                        Text(s.fmt(s.updateAvailableTitle, availableUpdate.version))
+                    }
+                }
+                HorizontalDivider()
+                Text(
+                    text = s.updateCheckFrequency,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                UpdateCheckInterval.entries.forEach { interval ->
+                    val chosen = interval == settings.interval
+                    Surface(
+                        onClick = { onIntervalChange(interval) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (chosen) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        },
+                        border = if (chosen) {
+                            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = chosen,
+                                onClick = { onIntervalChange(interval) }
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = interval.label(s),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium
+                            )
+                            Spacer(Modifier.weight(1f))
+                            if (chosen) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = s.selected,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                if (isChecking) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = s.updateChecking,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onCheckNow,
+                enabled = !isChecking && !isDownloading
+            ) {
+                Text(s.updateCheckNow)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(s.close)
+            }
+        }
+    )
+}
+
 // ─────────────────── About Dialog ──────────────────────────────────────
 
 private const val GITHUB_URL = "https://github.com/blvckjxck"
+private const val KO_FI_URL = "https://ko-fi.com/blvckjxck"
 private const val DISCORD_USERNAME = "@blvckjxck"
 
 @Composable
@@ -1859,7 +2265,10 @@ private fun AboutDialog(onDismiss: () -> Unit) {
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(
                     text = s.aboutDescription,
                     style = MaterialTheme.typography.bodyMedium
@@ -1943,6 +2352,53 @@ private fun AboutDialog(onDismiss: () -> Unit) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                                 fontFamily = MonoFontFamily
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KO_FI_URL)))
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Favorite,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = s.supportAuthor,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "ko-fi.com/blvckjxck",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                fontFamily = MonoFontFamily
+                            )
+                            Text(
+                                text = s.supportAuthorHint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                             )
                         }
                         Spacer(Modifier.weight(1f))

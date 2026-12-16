@@ -1,5 +1,5 @@
 """
-DashKotlin Telemetry & Remote Control Server v2.3
+DashKotlin Telemetry & Remote Control Server v2.4.1
 Python 3.12 | CustomTkinter GUI | WebSocket | LibreHardwareMonitor | Wake-on-LAN
 """
 
@@ -23,6 +23,8 @@ import atexit
 import ctypes
 import ctypes.wintypes as wintypes
 import socket
+import urllib.error
+import urllib.request
 import winreg
 from datetime import datetime
 
@@ -31,7 +33,7 @@ import tkinter as tk
 import websockets
 
 PORT = 5069
-VERSION = "2.4.0"
+VERSION = "2.4.1"
 
 # ─── Localization (RU/EN) ───────────────────────────────────────────
 # Выбор языка интерфейса сервера: хранится в %APPDATA%\DashKotlin\config.json,
@@ -90,6 +92,181 @@ def _save_language(lang: str) -> None:
 
 _LANG = _load_saved_language()
 
+# ─── Обновления с GitHub ────────────────────────────────────────────
+# Сервер проверяет последний GitHub-релиз проекта и скачивает MSI-ассет.
+# Настройка хранится в общем _CONFIG: update_interval (every_launch по
+# умолчанию, daily, weekly, monthly, never) и update_last_checked_at.
+
+GITHUB_REPOSITORY = "blvckjxck/Dashkotlin"
+GITHUB_LATEST_RELEASE_URL = (
+    f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/latest"
+)
+GITHUB_RELEASES_PAGE_URL = f"https://github.com/{GITHUB_REPOSITORY}/releases/latest"
+
+UPDATE_INTERVALS: dict[str, int | None] = {
+    "every_launch": 0,
+    "daily": 24 * 60 * 60,
+    "weekly": 7 * 24 * 60 * 60,
+    "monthly": 30 * 24 * 60 * 60,
+    "never": None,
+}
+UPDATE_INTERVAL_CODES = tuple(UPDATE_INTERVALS)
+
+
+def _update_interval_code() -> str:
+    code = _CONFIG.get("update_interval")
+    return code if code in UPDATE_INTERVALS else "every_launch"
+
+
+def _update_last_checked_at() -> int:
+    try:
+        return int(_CONFIG.get("update_last_checked_at") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _update_is_due(now: float | None = None) -> bool:
+    interval = UPDATE_INTERVALS[_update_interval_code()]
+    if interval is None:
+        return False
+    if interval == 0:
+        return True
+    last_checked = _update_last_checked_at()
+    if last_checked <= 0:
+        return True
+    return (time.time() if now is None else now) - last_checked >= interval
+
+
+def _parse_version_parts(value: str) -> tuple[int, ...]:
+    match = re.search(r"\d+(?:\.\d+)*", value or "")
+    if not match:
+        return ()
+    return tuple(int(part) for part in match.group(0).split("."))
+
+
+def _compare_versions(candidate: str, current: str) -> int:
+    candidate_parts = _parse_version_parts(candidate)
+    current_parts = _parse_version_parts(current)
+    length = max(len(candidate_parts), len(current_parts))
+    for index in range(length):
+        candidate_part = candidate_parts[index] if index < len(candidate_parts) else 0
+        current_part = current_parts[index] if index < len(current_parts) else 0
+        if candidate_part != current_part:
+            return -1 if candidate_part < current_part else 1
+    return 0
+
+
+def _version_is_newer(candidate: str, current: str) -> bool:
+    return _compare_versions(candidate, current) > 0
+
+
+def _select_server_asset(assets) -> dict | None:
+    candidates = []
+    if isinstance(assets, list):
+        for asset in assets:
+            if not isinstance(asset, dict):
+                continue
+            name = str(asset.get("name") or "")
+            url = str(asset.get("browser_download_url") or "")
+            if name.lower().endswith(".msi") and url:
+                candidates.append(asset)
+    if not candidates:
+        return None
+    return (
+        next((a for a in candidates
+              if str(a.get("name") or "").lower().startswith("dashkotlinserver-")), None)
+        or candidates[0]
+    )
+
+
+def _parse_github_release(payload: dict) -> dict | None:
+    if not isinstance(payload, dict):
+        return None
+    asset = _select_server_asset(payload.get("assets"))
+    if not asset:
+        return None
+
+    name = str(asset.get("name") or "")
+    match = re.search(r"DashKotlinServer-(\d+(?:\.\d+)*)-x64\.msi", name, re.IGNORECASE)
+    version = match.group(1) if match else str(payload.get("tag_name") or "").lstrip("vV")
+    digest = str(asset.get("digest") or "")
+    if digest.lower().startswith("sha256:"):
+        digest = digest[7:]
+
+    try:
+        size = int(asset.get("size") or 0)
+    except (TypeError, ValueError):
+        size = 0
+
+    return {
+        "version": version,
+        "tag": str(payload.get("tag_name") or ""),
+        "name": str(payload.get("name") or payload.get("tag_name") or ""),
+        "body": str(payload.get("body") or ""),
+        "html_url": str(payload.get("html_url") or GITHUB_RELEASES_PAGE_URL),
+        "download_url": str(asset.get("browser_download_url") or ""),
+        "asset_name": name,
+        "size": size,
+        "sha256": digest or None,
+    }
+
+
+def _fetch_latest_server_release() -> dict:
+    request = urllib.request.Request(
+        GITHUB_LATEST_RELEASE_URL,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"DashKotlinServer/{VERSION}",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        payload = json.load(response)
+    release = _parse_github_release(payload)
+    if not release:
+        raise RuntimeError("MSI asset not found in the latest GitHub release")
+    return release
+
+
+def _updates_dir() -> str:
+    path = os.path.join(os.path.dirname(_config_path()), "updates")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _file_sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 128), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _download_update_file(
+    url: str,
+    destination: str,
+    cancel_event: threading.Event,
+    progress_cb=None,
+) -> str:
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": f"DashKotlinServer/{VERSION}"},
+    )
+    downloaded = 0
+    with urllib.request.urlopen(request, timeout=60) as response:
+        total = int(response.headers.get("Content-Length") or 0)
+        with open(destination, "wb") as out:
+            while True:
+                if cancel_event.is_set():
+                    raise InterruptedError("update download cancelled")
+                chunk = response.read(1024 * 128)
+                if not chunk:
+                    break
+                out.write(chunk)
+                downloaded += len(chunk)
+                if progress_cb:
+                    progress_cb(downloaded / total if total > 0 else None)
+    return destination
+
 STRINGS = {
     "ru": {
         "status_stopped": "● Остановлен",
@@ -126,6 +303,40 @@ STRINGS = {
         "autostart_enabled_log": "Автозапуск включён",
         "autostart_disabled_log": "Автозапуск выключён",
         "autostart_failed_log": "Не удалось изменить автозапуск",
+        "support_author": "Поддержать автора: Ko-fi — https://ko-fi.com/blvckjxck",
+        "update_title": "Обновления",
+        "update_frequency_label": "Автопроверка обновлений:",
+        "update_interval_every_launch": "При каждом запуске",
+        "update_interval_daily": "Каждый день",
+        "update_interval_weekly": "Каждую неделю",
+        "update_interval_monthly": "Каждый месяц",
+        "update_interval_never": "Отключено",
+        "update_check_now_btn": "Проверить сейчас",
+        "update_download_btn": "Скачать обновление",
+        "update_install_btn": "Установить обновление",
+        "update_open_github_btn": "Открыть на GitHub",
+        "update_checking_status": "Проверяем обновления…",
+        "update_downloading_status": "Скачивание обновления…",
+        "update_available_status": "Доступна версия {version}",
+        "update_never_checked_status": "Обновления ещё не проверялись",
+        "update_last_checked_status": "Последняя проверка: {time}",
+        "update_check_failed_status": "Не удалось проверить обновления",
+        "update_checking_log": "Проверяем обновления на GitHub…",
+        "update_available_log": "Доступно обновление: {version}",
+        "update_up_to_date_log": "Установлена последняя версия ({version})",
+        "update_check_failed_log": "Не удалось проверить обновления: {error}",
+        "update_download_started_log": "Скачивание обновления {version}…",
+        "update_download_failed_log": "Не удалось скачать обновление: {error}",
+        "update_download_ready_log": "Обновление {version} скачано и готово к установке",
+        "update_installer_launched_log": "Запущен установщик обновления",
+        "update_installer_failed_log": "Не удалось запустить установщик: {error}",
+        "update_dialog_title": "Доступно обновление {version}",
+        "update_dialog_text": "Текущая версия: {current}. Новая версия уже доступна на GitHub.",
+        "update_release_notes_title": "Что нового",
+        "update_no_release_notes": "Описание релиза не указано.",
+        "update_later_btn": "Позже",
+        "update_cancel_btn": "Отменить",
+        "update_interval_changed_log": "Автопроверка обновлений: {value}",
         "tray_open": "Открыть окно",
         "tray_exit": "Выйти",
         "about_text": (
@@ -240,6 +451,40 @@ STRINGS = {
         "autostart_enabled_log": "Autostart enabled",
         "autostart_disabled_log": "Autostart disabled",
         "autostart_failed_log": "Failed to change autostart",
+        "support_author": "Support the author: Ko-fi — https://ko-fi.com/blvckjxck",
+        "update_title": "Updates",
+        "update_frequency_label": "Automatic update checks:",
+        "update_interval_every_launch": "Every launch",
+        "update_interval_daily": "Every day",
+        "update_interval_weekly": "Every week",
+        "update_interval_monthly": "Every month",
+        "update_interval_never": "Off",
+        "update_check_now_btn": "Check now",
+        "update_download_btn": "Download update",
+        "update_install_btn": "Install update",
+        "update_open_github_btn": "Open on GitHub",
+        "update_checking_status": "Checking for updates…",
+        "update_downloading_status": "Downloading update…",
+        "update_available_status": "Version {version} is available",
+        "update_never_checked_status": "Updates have not been checked yet",
+        "update_last_checked_status": "Last checked: {time}",
+        "update_check_failed_status": "Could not check for updates",
+        "update_checking_log": "Checking GitHub for updates…",
+        "update_available_log": "Update available: {version}",
+        "update_up_to_date_log": "You are on the latest version ({version})",
+        "update_check_failed_log": "Could not check for updates: {error}",
+        "update_download_started_log": "Downloading update {version}…",
+        "update_download_failed_log": "Could not download the update: {error}",
+        "update_download_ready_log": "Update {version} downloaded and ready to install",
+        "update_installer_launched_log": "Update installer launched",
+        "update_installer_failed_log": "Could not launch the installer: {error}",
+        "update_dialog_title": "Update {version} is available",
+        "update_dialog_text": "Current version: {current}. The new version is available on GitHub.",
+        "update_release_notes_title": "What's new",
+        "update_no_release_notes": "No release notes provided.",
+        "update_later_btn": "Later",
+        "update_cancel_btn": "Cancel",
+        "update_interval_changed_log": "Automatic update checks: {value}",
         "tray_open": "Open window",
         "tray_exit": "Exit",
         "about_text": (
@@ -2092,6 +2337,14 @@ class DashKotlinApp(ctk.CTk):
         self._tray_commands: list[str] = []
         self._exiting = False
         self._hist: dict[str, list[float]] = {"cpu_temp": [], "gpu_temp": [], "ram_pct": [], "fps": []}
+        self._update_checking = False
+        self._update_downloading = False
+        self._update_available: dict | None = None
+        self._update_downloaded_path: str | None = None
+        self._update_download_cancel: threading.Event | None = None
+        self._update_last_error: str | None = None
+        self._update_progress_fraction: float | None = None
+        self._update_dialog = None
 
         self._build_ui()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -2105,6 +2358,7 @@ class DashKotlinApp(ctk.CTk):
         # Init sensors and auto-start server
         self.after(200, self._init_monitor)
         self.after(600, self._start_server)
+        self.after(1500, self._check_for_updates_auto)
 
     def _t(self, key: str) -> str:
         return _strings(self.lang)[key]
@@ -2416,6 +2670,65 @@ class DashKotlinApp(ctk.CTk):
             self.autostart_switch.select()
         set_row += 1
 
+        # Обновления с GitHub
+        _set_title(self._t("update_title"))
+
+        ctk.CTkLabel(
+            set_scroll, text=self._t("update_frequency_label"), font=ctk.CTkFont(size=13),
+        ).grid(row=set_row, column=0, padx=12, pady=6, sticky="w")
+
+        self.update_interval_combo = ctk.CTkComboBox(
+            set_scroll,
+            values=[label for _code, label in self._update_interval_options()],
+            command=self._on_update_interval_change,
+            width=190,
+            state="readonly",
+        )
+        self.update_interval_combo.grid(row=set_row, column=1, padx=4, pady=6, sticky="w")
+        set_row += 1
+
+        self.update_status_lbl = ctk.CTkLabel(
+            set_scroll, text="", font=ctk.CTkFont(size=13), text_color="gray",
+        )
+        self.update_status_lbl.grid(row=set_row, column=0, columnspan=3, padx=12, pady=(0, 6), sticky="w")
+        set_row += 1
+
+        update_btn_row = ctk.CTkFrame(set_scroll, fg_color="transparent")
+        update_btn_row.grid(row=set_row, column=0, columnspan=3, padx=12, pady=6, sticky="w")
+        set_row += 1
+
+        self.update_check_btn = ctk.CTkButton(
+            update_btn_row, text=self._t("update_check_now_btn"), width=150,
+            command=lambda: self._start_update_check(manual=True),
+        )
+        self.update_check_btn.pack(side="left", padx=(0, 6))
+        self.update_download_btn = ctk.CTkButton(
+            update_btn_row, text=self._t("update_download_btn"), width=190,
+            fg_color="#4CAF50", hover_color="#388E3C",
+            command=self._start_update_download, state="disabled",
+        )
+        self.update_download_btn.pack(side="left", padx=6)
+        self.update_open_btn = ctk.CTkButton(
+            update_btn_row, text=self._t("update_open_github_btn"), width=170,
+            fg_color="#607D8B", hover_color="#455A64",
+            command=self._open_update_release,
+        )
+        self.update_open_btn.pack(side="left", padx=6)
+
+        self.update_progress = ctk.CTkProgressBar(set_scroll, width=520)
+        self.update_progress.grid(row=set_row, column=0, columnspan=3, padx=12, pady=(2, 6), sticky="ew")
+        self.update_progress.set(0)
+        self.update_progress.grid_remove()
+        set_row += 1
+
+        self.support_btn = ctk.CTkButton(
+            set_scroll, text=self._t("support_author"), width=520,
+            fg_color="#AD1457", hover_color="#880E4F",
+            command=lambda: webbrowser.open("https://ko-fi.com/blvckjxck"),
+        )
+        self.support_btn.grid(row=set_row, column=0, columnspan=3, padx=12, pady=(4, 10), sticky="w")
+        set_row += 1
+
         # PIN-защита подключения
         _set_title(self._t("pin_title"))
 
@@ -2516,6 +2829,18 @@ class DashKotlinApp(ctk.CTk):
         github_lbl.pack(anchor="w", pady=(6, 0))
         github_lbl.bind("<Button-1>", lambda _e: webbrowser.open("https://github.com/blvckjxck"))
 
+        kofi_lbl = ctk.CTkLabel(
+            help_box,
+            text=self._t("support_author"),
+            justify="left",
+            wraplength=680,
+            font=ctk.CTkFont(size=13, underline=True),
+            text_color="#F48FB1",
+            cursor="hand2",
+        )
+        kofi_lbl.pack(anchor="w", pady=(4, 0))
+        kofi_lbl.bind("<Button-1>", lambda _e: webbrowser.open("https://ko-fi.com/blvckjxck"))
+
         self.about_note_lbl = ctk.CTkLabel(
             help_box,
             text=self._t("about_admin_note"),
@@ -2535,6 +2860,7 @@ class DashKotlinApp(ctk.CTk):
                 width = event.width - 8
                 self.about_lbl.configure(wraplength=width)
                 github_lbl.configure(wraplength=width)
+                kofi_lbl.configure(wraplength=width)
                 self.about_note_lbl.configure(wraplength=width)
 
         help_box.bind("<Configure>", _wrap_about)
@@ -2549,6 +2875,7 @@ class DashKotlinApp(ctk.CTk):
 
         self._refresh_pin_ui()
         self._refresh_devices_ui()
+        self._refresh_update_ui()
 
     # ── Logging ──
 
@@ -3104,6 +3431,418 @@ class DashKotlinApp(ctk.CTk):
             else:
                 self.autostart_switch.deselect()
             self._log(self._t("autostart_failed_log"))
+
+    # ── GitHub Updates ──
+
+    def _update_interval_options(self):
+        return [
+            (code, self._t(f"update_interval_{code}"))
+            for code in UPDATE_INTERVAL_CODES
+        ]
+
+    def _on_update_interval_change(self, value: str):
+        labels = {label: code for code, label in self._update_interval_options()}
+        code = labels.get(value)
+        if code is None:
+            return
+        _CONFIG["update_interval"] = code
+        _save_config()
+        self._refresh_update_ui()
+        self._log(self._t("update_interval_changed_log").format(value=value))
+        if _update_is_due():
+            self._check_for_updates_auto()
+
+    def _update_status_text(self) -> str:
+        if self._update_downloading:
+            return self._t("update_downloading_status")
+        if self._update_checking:
+            return self._t("update_checking_status")
+        if self._update_available:
+            return self._t("update_available_status").format(
+                version=self._update_available.get("version") or ""
+            )
+        if self._update_last_error:
+            return self._t("update_check_failed_status")
+        last_checked = _update_last_checked_at()
+        if last_checked > 0:
+            checked_text = datetime.fromtimestamp(last_checked).strftime("%d.%m.%Y %H:%M")
+            return self._t("update_last_checked_status").format(time=checked_text)
+        return self._t("update_never_checked_status")
+
+    def _refresh_update_ui(self):
+        if not hasattr(self, "update_status_lbl"):
+            return
+        options = dict(self._update_interval_options())
+        current_label = options.get(_update_interval_code())
+        if current_label:
+            self.update_interval_combo.set(current_label)
+        self.update_status_lbl.configure(text=self._update_status_text())
+
+        busy = self._update_checking or self._update_downloading
+        self.update_check_btn.configure(state="disabled" if busy else "normal")
+        self.update_download_btn.configure(
+            text=self._t(
+                "update_install_btn" if self._update_downloaded_path
+                else "update_download_btn"
+            ),
+            state="normal" if self._update_available and not busy else "disabled",
+        )
+        self.update_open_btn.configure(
+            state="disabled" if self._update_downloading else "normal"
+        )
+        if self._update_downloading:
+            self.update_progress.set(self._update_progress_fraction or 0)
+            self.update_progress.grid()
+        else:
+            self.update_progress.grid_remove()
+
+    def _check_for_updates_auto(self):
+        if _update_is_due():
+            self._start_update_check(manual=False)
+        else:
+            self._refresh_update_ui()
+
+    def _start_update_check(self, manual: bool):
+        if self._update_checking or self._update_downloading:
+            return
+        self._update_checking = True
+        self._update_last_error = None
+        self._refresh_update_ui()
+        if manual:
+            self._log(self._t("update_checking_log"))
+        threading.Thread(
+            target=self._update_check_worker, args=(manual,), daemon=True
+        ).start()
+
+    def _update_check_worker(self, manual: bool):
+        try:
+            release = _fetch_latest_server_release()
+        except Exception as e:
+            self.after(0, lambda err=str(e): self._update_check_failed(err))
+            return
+        self.after(0, lambda rel=release, man=manual: self._update_check_succeeded(rel, man))
+
+    def _update_check_succeeded(self, release: dict, manual: bool):
+        self._update_checking = False
+        self._update_last_error = None
+        _CONFIG["update_last_checked_at"] = int(time.time())
+        _save_config()
+
+        if _version_is_newer(str(release.get("version") or ""), VERSION):
+            self._update_available = release
+            self._log(
+                self._t("update_available_log").format(
+                    version=release.get("version") or ""
+                )
+            )
+            self._refresh_update_ui()
+            self._show_update_dialog()
+        else:
+            self._update_available = None
+            self._update_downloaded_path = None
+            if manual:
+                self._log(self._t("update_up_to_date_log").format(version=VERSION))
+            self._refresh_update_ui()
+
+    def _update_check_failed(self, error: str):
+        self._update_checking = False
+        self._update_last_error = error
+        self._refresh_update_ui()
+        self._log(self._t("update_check_failed_log").format(error=error))
+
+    def _open_update_release(self):
+        url = GITHUB_RELEASES_PAGE_URL
+        if self._update_available:
+            url = str(self._update_available.get("html_url") or url)
+        webbrowser.open(url)
+
+    def _downloaded_update_matches(self, release: dict, path: str | None) -> bool:
+        if not path or not os.path.isfile(path):
+            return False
+        expected_size = int(release.get("size") or 0)
+        if expected_size > 0 and os.path.getsize(path) != expected_size:
+            return False
+        expected_hash = str(release.get("sha256") or "")
+        if expected_hash:
+            try:
+                return _file_sha256(path).lower() == expected_hash.lower()
+            except Exception:
+                return False
+        return True
+
+    def _start_update_download(self):
+        release = self._update_available
+        if not release or self._update_checking or self._update_downloading:
+            return
+        if self._downloaded_update_matches(release, self._update_downloaded_path):
+            self._launch_update_installer(self._update_downloaded_path or "")
+            return
+
+        asset_name = re.sub(
+            r"[^A-Za-z0-9._-]", "_",
+            str(release.get("asset_name") or "DashKotlinServer.msi").replace("\\", "/").split("/")[-1],
+        )
+        destination = os.path.join(_updates_dir(), asset_name)
+        cancel_event = threading.Event()
+        self._update_download_cancel = cancel_event
+        self._update_downloading = True
+        self._update_progress_fraction = 0.0
+        self._close_update_dialog()
+        self._refresh_update_ui()
+        self._show_update_progress_dialog()
+        self._log(
+            self._t("update_download_started_log").format(
+                version=release.get("version") or ""
+            )
+        )
+        threading.Thread(
+            target=self._update_download_worker,
+            args=(release, destination, cancel_event),
+            daemon=True,
+        ).start()
+
+    def _update_download_worker(
+        self, release: dict, destination: str, cancel_event: threading.Event
+    ):
+        def progress(fraction):
+            try:
+                self.after(0, lambda f=fraction: self._set_update_download_progress(f))
+            except Exception:
+                pass
+
+        try:
+            if not self._downloaded_update_matches(release, destination):
+                if os.path.exists(destination):
+                    os.remove(destination)
+                _download_update_file(
+                    str(release.get("download_url") or ""),
+                    destination,
+                    cancel_event,
+                    progress,
+                )
+                expected_size = int(release.get("size") or 0)
+                if expected_size > 0 and os.path.getsize(destination) != expected_size:
+                    raise RuntimeError("Downloaded MSI has unexpected size")
+                expected_hash = str(release.get("sha256") or "")
+                if expected_hash and _file_sha256(destination).lower() != expected_hash.lower():
+                    raise RuntimeError("Downloaded MSI checksum mismatch")
+            self.after(
+                0,
+                lambda rel=release, path=destination: self._update_download_succeeded(rel, path),
+            )
+        except InterruptedError:
+            try:
+                if os.path.exists(destination):
+                    os.remove(destination)
+            except Exception:
+                pass
+            self.after(0, self._update_download_cancelled)
+        except Exception as e:
+            try:
+                if os.path.exists(destination):
+                    os.remove(destination)
+            except Exception:
+                pass
+            self.after(0, lambda err=str(e): self._update_download_failed(err))
+
+    def _set_update_download_progress(self, fraction):
+        self._update_progress_fraction = fraction
+        if hasattr(self, "update_progress"):
+            self.update_progress.set(fraction or 0)
+        label = getattr(self, "_update_progress_lbl", None)
+        if label is not None:
+            try:
+                if label.winfo_exists():
+                    text = (
+                        f"{int((fraction or 0) * 100)}%"
+                        if fraction is not None
+                        else self._t("update_downloading_status")
+                    )
+                    label.configure(text=text)
+            except Exception:
+                pass
+        dialog_progress = getattr(self, "_update_progress_bar", None)
+        if dialog_progress is not None:
+            try:
+                if dialog_progress.winfo_exists():
+                    dialog_progress.set(fraction or 0)
+            except Exception:
+                pass
+
+    def _update_download_succeeded(self, release: dict, path: str):
+        self._update_downloading = False
+        self._update_download_cancel = None
+        self._update_progress_fraction = 1.0
+        self._update_downloaded_path = path
+        self._close_update_dialog()
+        self._refresh_update_ui()
+        self._log(
+            self._t("update_download_ready_log").format(
+                version=release.get("version") or ""
+            )
+        )
+        self._launch_update_installer(path)
+
+    def _update_download_cancelled(self):
+        self._update_downloading = False
+        self._update_download_cancel = None
+        self._update_progress_fraction = None
+        self._close_update_dialog()
+        self._refresh_update_ui()
+
+    def _update_download_failed(self, error: str):
+        self._update_downloading = False
+        self._update_download_cancel = None
+        self._update_progress_fraction = None
+        self._update_last_error = error
+        self._close_update_dialog()
+        self._refresh_update_ui()
+        self._log(self._t("update_download_failed_log").format(error=error))
+
+    def _cancel_update_download(self):
+        if self._update_download_cancel is not None:
+            self._update_download_cancel.set()
+
+    def _launch_update_installer(self, path: str):
+        if not path or not os.path.isfile(path):
+            return
+        self._close_update_dialog()
+        try:
+            subprocess.Popen(
+                ["msiexec.exe", "/i", path],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except Exception:
+            try:
+                os.startfile(path)  # noqa: S606 - локальный скачанный MSI из GitHub-релиза
+            except Exception as e:
+                self._log(self._t("update_installer_failed_log").format(error=e))
+                self._refresh_update_ui()
+                return
+        self._log(self._t("update_installer_launched_log"))
+
+    def _close_update_dialog(self):
+        dialog = self._update_dialog
+        self._update_dialog = None
+        self._update_progress_lbl = None
+        self._update_progress_bar = None
+        if dialog is not None:
+            try:
+                if dialog.winfo_exists():
+                    dialog.destroy()
+            except Exception:
+                pass
+
+    def _show_update_dialog(self):
+        release = self._update_available
+        if not release:
+            return
+        if self._update_dialog is not None:
+            try:
+                if self._update_dialog.winfo_exists():
+                    self._update_dialog.lift()
+                    self._update_dialog.focus_force()
+                    return
+            except Exception:
+                pass
+
+        dialog = ctk.CTkToplevel(self)
+        self._update_dialog = dialog
+        self._update_progress_lbl = None
+        self._update_progress_bar = None
+        dialog.title(
+            self._t("update_dialog_title").format(version=release.get("version") or "")
+        )
+        dialog.geometry("560x430")
+        dialog.minsize(460, 340)
+        dialog.transient(self)
+        try:
+            dialog.attributes("-topmost", True)
+        except Exception:
+            pass
+
+        ctk.CTkLabel(
+            dialog,
+            text=self._t("update_dialog_text").format(
+                current=VERSION,
+                version=release.get("version") or "",
+            ),
+            font=ctk.CTkFont(size=13),
+            justify="left",
+            wraplength=520,
+        ).pack(fill="x", padx=16, pady=(16, 10))
+
+        ctk.CTkLabel(
+            dialog, text=self._t("update_release_notes_title"),
+            font=ctk.CTkFont(size=13, weight="bold"),
+        ).pack(anchor="w", padx=16, pady=(0, 4))
+
+        notes = ctk.CTkTextbox(dialog, height=170, wrap="word")
+        notes.pack(fill="both", expand=True, padx=16, pady=(0, 12))
+        notes.insert(
+            "1.0",
+            str(release.get("body") or self._t("update_no_release_notes"))[:8000],
+        )
+        notes.configure(state="disabled")
+
+        buttons = ctk.CTkFrame(dialog, fg_color="transparent")
+        buttons.pack(fill="x", padx=16, pady=(0, 16))
+        ctk.CTkButton(
+            buttons, text=self._t("update_download_btn"), width=190,
+            fg_color="#4CAF50", hover_color="#388E3C",
+            command=self._start_update_download,
+        ).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(
+            buttons, text=self._t("update_open_github_btn"), width=170,
+            fg_color="#607D8B", hover_color="#455A64",
+            command=self._open_update_release,
+        ).pack(side="left", padx=8)
+        ctk.CTkButton(
+            buttons, text=self._t("update_later_btn"), width=100,
+            fg_color="transparent", text_color="#B0BEC5",
+            command=self._close_update_dialog,
+        ).pack(side="right")
+        dialog.lift()
+        try:
+            dialog.focus_force()
+        except Exception:
+            pass
+
+    def _show_update_progress_dialog(self):
+        if self._update_dialog is not None:
+            try:
+                if self._update_dialog.winfo_exists():
+                    return
+            except Exception:
+                pass
+
+        dialog = ctk.CTkToplevel(self)
+        self._update_dialog = dialog
+        dialog.title(self._t("update_downloading_status"))
+        dialog.geometry("460x170")
+        dialog.minsize(380, 140)
+        dialog.transient(self)
+        try:
+            dialog.attributes("-topmost", True)
+        except Exception:
+            pass
+        dialog.protocol("WM_DELETE_WINDOW", self._cancel_update_download)
+
+        self._update_progress_lbl = ctk.CTkLabel(
+            dialog, text=self._t("update_downloading_status"),
+            font=ctk.CTkFont(size=13),
+        )
+        self._update_progress_lbl.pack(anchor="w", padx=16, pady=(16, 8))
+        self._update_progress_bar = ctk.CTkProgressBar(dialog, width=420)
+        self._update_progress_bar.pack(fill="x", padx=16, pady=(0, 14))
+        self._update_progress_bar.set(self._update_progress_fraction or 0)
+        ctk.CTkButton(
+            dialog, text=self._t("update_cancel_btn"), width=110,
+            fg_color="#607D8B", hover_color="#455A64",
+            command=self._cancel_update_download,
+        ).pack(anchor="e", padx=16, pady=(0, 16))
+        dialog.lift()
 
     # ── PIN Settings ──
 
