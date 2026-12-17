@@ -1,5 +1,5 @@
 """
-DashKotlin Telemetry & Remote Control Server v2.4.1
+DashKotlin Telemetry & Remote Control Server v2.4.2
 Python 3.12 | CustomTkinter GUI | WebSocket | LibreHardwareMonitor | Wake-on-LAN
 """
 
@@ -33,7 +33,7 @@ import tkinter as tk
 import websockets
 
 PORT = 5069
-VERSION = "2.4.1"
+VERSION = "2.4.2"
 
 # ─── Localization (RU/EN) ───────────────────────────────────────────
 # Выбор языка интерфейса сервера: хранится в %APPDATA%\DashKotlin\config.json,
@@ -2719,14 +2719,6 @@ class DashKotlinApp(ctk.CTk):
         self.update_progress.grid(row=set_row, column=0, columnspan=3, padx=12, pady=(2, 6), sticky="ew")
         self.update_progress.set(0)
         self.update_progress.grid_remove()
-        set_row += 1
-
-        self.support_btn = ctk.CTkButton(
-            set_scroll, text=self._t("support_author"), width=520,
-            fg_color="#AD1457", hover_color="#880E4F",
-            command=lambda: webbrowser.open("https://ko-fi.com/blvckjxck"),
-        )
-        self.support_btn.grid(row=set_row, column=0, columnspan=3, padx=12, pady=(4, 10), sticky="w")
         set_row += 1
 
         # PIN-защита подключения

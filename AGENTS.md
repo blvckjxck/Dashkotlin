@@ -61,7 +61,7 @@ Dashkotlin/
     ├── lib/                           # Библиотеки LibreHardwareMonitorLib.dll, HidSharp.dll
     └── dist/
         ├── DashKotlinServer.exe       # Скомпилированный автономный EXE
-        └── DashKotlinServer-2.4.1-x64.msi  # Собранный установщик
+        └── DashKotlinServer-2.4.2-x64.msi  # Собранный установщик
 ```
 
 ---

@@ -12,8 +12,8 @@ android {
         applicationId = "com.dashkotlin"
         minSdk = 26
         targetSdk = 34
-        versionCode = 25
-        versionName = "2.4.1"
+        versionCode = 26
+        versionName = "2.4.2"
     }
 
     buildTypes {
